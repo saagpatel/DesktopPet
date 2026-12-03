@@ -5,6 +5,9 @@ on:
     types: [opened, synchronize, reopened, edited]
     branches: [main, master]
 
+permissions:
+  contents: read
+
 jobs:
   commitlint:
     if: ${{ !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
