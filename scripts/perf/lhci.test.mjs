@@ -42,3 +42,16 @@ test("perf:lhci:prod fails when no Lighthouse config exists", () => {
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stderr, /Lighthouse CI config not found/);
 });
+
+test("the repository's Lighthouse config collects the built pages, warns only, and stays local", () => {
+  const config = JSON.parse(
+    readFileSync(new URL("../../.lighthouserc.json", import.meta.url), "utf8"),
+  ).ci;
+  assert.equal(config.collect.staticDistDir, "./dist");
+  const levels = Object.values(config.assert.assertions).map((rule) =>
+    Array.isArray(rule) ? rule[0] : rule,
+  );
+  assert.ok(levels.length > 0);
+  assert.deepEqual([...new Set(levels)], ["warn"]);
+  assert.equal(config.upload.target, "filesystem");
+});
