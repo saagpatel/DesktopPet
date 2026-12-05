@@ -23,8 +23,7 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
 
-// Resolve npm next to the running node, so the fixture PATH needs no
-// directory that could also hold a real cargo.
+// Resolve npm next to the running node.
 function npmCli() {
   const candidates = [
     join(process.execPath, "..", "npm"),
@@ -44,15 +43,20 @@ function npmCli() {
   return realpathSync(found);
 }
 
-// System directories for bash, uname and friends, minus any that hold cargo.
-function systemPath() {
-  return ["/usr/bin", "/bin"].filter((dir) => !existsSync(join(dir, "cargo")));
+// Absolute path of a host tool, found with the caller's PATH.
+function hostTool(name) {
+  const found = spawnSync("sh", ["-c", `command -v ${name}`], {
+    encoding: "utf8",
+  });
+  const path = found.stdout.trim();
+  assert.ok(found.status === 0 && path.startsWith("/"), `${name} not found`);
+  return path;
 }
 
 // A copy of the scripts the Rust gate runs, inside `folderName`, with the
 // host's native preflight stubbed out (it checks Linux system libraries,
-// which is not what these tests are about) and only node/npm (and
-// optionally a stub cargo) resolvable on PATH.
+// which is not what these tests are about) and only node, npm, sh, bash, uname
+// (and optionally a stub cargo) resolvable on PATH.
 function runTauriGate({ folderName, withCargo }) {
   const root = mkdtempSync(join(tmpdir(), "verify-required-"));
   try {
@@ -76,22 +80,22 @@ function runTauriGate({ folderName, withCargo }) {
     mkdirSync(bin);
     symlinkSync(process.execPath, join(bin, "node"));
     symlinkSync(npmCli(), join(bin, "npm"));
+    // npm runs scripts with sh and the wrappers need bash (via env) and uname;
+    // link exactly those so the PATH holds no directory with a real cargo.
+    for (const tool of ["sh", "bash", "uname"])
+      symlinkSync(hostTool(tool), join(bin, tool));
     if (withCargo) {
       writeFileSync(join(bin, "cargo"), "#!/bin/sh\nexit 0\n");
       chmodSync(join(bin, "cargo"), 0o755);
     }
     const env = { ...process.env };
     delete env.DESKTOP_PET_STRICT_RUST;
-    env.PATH = [bin, ...systemPath()].join(":");
-    return spawnSync(
-      join(bin, "npm"),
-      ["run", "--silent", "verify:required:tauri"],
-      {
-        cwd: work,
-        env,
-        encoding: "utf8",
-      },
-    );
+    env.PATH = bin;
+    return spawnSync(join(bin, "npm"), ["run", "verify:required:tauri"], {
+      cwd: work,
+      env,
+      encoding: "utf8",
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
