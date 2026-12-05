@@ -10,10 +10,11 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -28,12 +29,21 @@ function stub(bin, name, log, exitCode) {
   chmodSync(file, 0o755);
 }
 
-function runHook(hook, args, lockfile, packageManager) {
+function runHook(hook, args, lockfile, packageManager, multiline = false) {
   const root = mkdtempSync(join(tmpdir(), "hooks-"));
   try {
     const work = join(root, "checkout");
     mkdirSync(join(work, "scripts", "git"), { recursive: true });
-    cpSync(join(repo, ".husky"), join(work, ".husky"), { recursive: true });
+    // Copy only the tracked hook files, not Husky's generated "_" folder,
+    // so the result does not depend on whether Husky was installed here.
+    cpSync(join(repo, ".husky"), join(work, ".husky"), {
+      recursive: true,
+      filter: (source) => !source.split("/").includes("_"),
+    });
+    // The hooks source Husky's generated helper; give them an empty one so
+    // the result does not depend on whether Husky was installed here.
+    mkdirSync(join(work, ".husky", "_"));
+    writeFileSync(join(work, ".husky", "_", "husky.sh"), "");
     cpSync(
       join(repo, "scripts", "git", "package-manager.sh"),
       join(work, "scripts", "git", "package-manager.sh"),
@@ -41,12 +51,20 @@ function runHook(hook, args, lockfile, packageManager) {
     const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
     if (packageManager === null) delete pkg.packageManager;
     else if (packageManager) pkg.packageManager = packageManager;
-    writeFileSync(join(work, "package.json"), JSON.stringify(pkg, null, 2));
+    let manifest = JSON.stringify(pkg, null, 2);
+    if (multiline)
+      manifest = manifest.replace(
+        '"packageManager": ',
+        '"packageManager":\n    ',
+      );
+    writeFileSync(join(work, "package.json"), manifest);
     writeFileSync(join(work, lockfile), "{}\n");
     const bin = join(root, "bin");
     mkdirSync(bin);
     const log = join(root, "calls.log");
     writeFileSync(log, "");
+    // The hooks read package.json with node, which is always present here.
+    symlinkSync(process.execPath, join(bin, "node"));
     stub(bin, "npm", log, 0);
     stub(bin, "npx", log, 0);
     // pnpm refuses an npm project, as it does for real.
@@ -103,6 +121,18 @@ test("a declared pnpm packageManager selects pnpm", () => {
   );
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(calls, ["pnpm git:guard:no-main-push"]);
+});
+
+test("a multiline packageManager declaration still wins over the lockfile", () => {
+  const { result, calls } = runHook(
+    "pre-push",
+    [],
+    "pnpm-lock.yaml",
+    "npm@12.2.0",
+    true,
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(calls, ["npm run git:guard:no-main-push"]);
 });
 
 test("without packageManager, a pnpm lockfile selects pnpm", () => {
