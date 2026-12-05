@@ -17,7 +17,7 @@
     "clean:all": "bash ./scripts/clean-all.sh",
     "check:performance-budget": "node ./scripts/check_performance_budget.mjs",
     "test:pack-qa": "node ./scripts/pack_qa.mjs",
-    "test:scripts": "node --test scripts/perf/lhci.test.mjs",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
     "test": "node ./node_modules/vitest/vitest.mjs run",
     "test:watch": "node ./node_modules/vitest/vitest.mjs",
     "test:rust": "./scripts/tauri-rust-test.sh",
