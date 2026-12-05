@@ -2,10 +2,14 @@
 # codex-os-managed
 . "$(dirname -- "$0")/_/husky.sh" 2>/dev/null || true
 
-if command -v pnpm >/dev/null 2>&1; then
-  pnpm commitlint --edit "$1"
-elif command -v npm >/dev/null 2>&1; then
-  npx commitlint --edit "$1"
-else
-  yarn commitlint --edit "$1"
+pm="$(sh ./scripts/git/package-manager.sh)"
+if ! command -v "$pm" >/dev/null 2>&1; then
+  echo "This repository uses $pm, which is not on PATH."
+  exit 1
 fi
+
+case "$pm" in
+  pnpm) pnpm commitlint --edit "$1" ;;
+  yarn) yarn commitlint --edit "$1" ;;
+  *) npx --no-install commitlint --edit "$1" ;;
+esac
