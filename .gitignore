@@ -8,3 +8,4 @@ src-tauri/target/
 .npm-cache/
 .local-cargo-home/
 .local-rustup/
+.lighthouseci/
