@@ -23,10 +23,11 @@ import { fileURLToPath } from "node:url";
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
 
-// Resolve npm next to the running node.
+// Resolve npm's JavaScript entry point next to the running node. Prefer it to
+// the `npm` launcher, which some version managers replace with a shell wrapper
+// that needs tools (readlink, dirname) the fixture PATH deliberately omits.
 function npmCli() {
   const candidates = [
-    join(process.execPath, "..", "npm"),
     join(
       process.execPath,
       "..",
@@ -37,6 +38,7 @@ function npmCli() {
       "bin",
       "npm-cli.js",
     ),
+    join(process.execPath, "..", "npm"),
   ];
   const found = candidates.find((candidate) => existsSync(candidate));
   assert.ok(found, "npm not found next to node");
