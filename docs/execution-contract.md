@@ -59,7 +59,7 @@ npm run verify:required
 
 This is the broad required-check entrypoint used by `.codex/verify.commands`. It runs all groups below, writes local build/QA/performance/security artifacts, and queries dependency advisory services. It is not the first focused check for a documentation-only change.
 
-The default command can succeed with skipped native checks or security warnings. For complete native/security evidence on a prepared machine, use:
+The default command runs the Rust tests and the native build in strict mode, so a missing cargo or an unsupported checkout path fails it; it can still succeed with security warnings. For complete security evidence on a prepared machine, use:
 
 ```bash
 DESKTOP_PET_STRICT_RUST=1 DESKTOP_PET_STRICT_SECURITY=1 DESKTOP_PET_SKIP_GITLEAKS=0 npm run verify:required
