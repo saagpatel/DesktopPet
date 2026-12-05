@@ -33,7 +33,7 @@
     "security:scan": "bash ./scripts/security/run-security-scans.sh",
     "test:tauri-preflight": "./scripts/tauri-preflight.sh",
     "verify:required:frontend": "npm run typecheck && npm test && npm run test:scripts && npm run build && npm run check:performance-budget && npm run perf:bundle:gate && npm run perf:assets",
-    "verify:required:tauri": "npm run test:tauri-preflight && npm run test:rust && npm run tauri:build:checked",
+    "verify:required:tauri": "npm run test:tauri-preflight && DESKTOP_PET_STRICT_RUST=1 npm run test:rust && DESKTOP_PET_STRICT_RUST=1 npm run tauri:build:checked",
     "verify:required:tauri:strict:temp": "bash ./scripts/verify-tauri-strict-temp.sh",
     "verify:required": "npm run verify:required:frontend && npm run verify:required:tauri",
     "prepare": "bash ./scripts/prepare-husky.sh",
