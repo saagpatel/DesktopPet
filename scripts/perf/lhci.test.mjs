@@ -2,7 +2,7 @@
 // Lighthouse CI config exists: a skipped run is not a passed check.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,9 +13,11 @@ const pkg = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 );
 
-function runWithoutConfig(env) {
+function runWithoutConfig(env, configName) {
   const dir = mkdtempSync(join(tmpdir(), "lhci-no-config-"));
   try {
+    if (configName)
+      writeFileSync(join(dir, configName), "module.exports = {};\n");
     return spawnSync("bash", [script], {
       cwd: dir,
       env: { ...process.env, ...env },
@@ -54,4 +56,15 @@ test("the repository's Lighthouse config collects the built pages, warns only, a
   assert.ok(levels.length > 0);
   assert.deepEqual([...new Set(levels)], ["warn"]);
   assert.equal(config.upload.target, "filesystem");
+});
+
+test("every config filename Lighthouse CI discovers passes the config check", () => {
+  for (const name of [
+    ".lighthouserc.cjs",
+    "lighthouserc.yml",
+    ".lighthouserc.yaml",
+  ]) {
+    const result = runWithoutConfig({ LHCI_PROFILE: "" }, name);
+    assert.doesNotMatch(result.stderr, /Lighthouse CI config not found/, name);
+  }
 });
