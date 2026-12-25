@@ -61,8 +61,13 @@ fn decode_store_value<T: DeserializeOwned + Default>(
 
 fn load_snapshot(app: &AppHandle) -> Result<AppSnapshot, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
+    snapshot_from_store(|key| store.get(key))
+}
 
-    let schema_version = match store.get("schema_version") {
+fn snapshot_from_store(
+    get: impl Fn(&str) -> Option<serde_json::Value>,
+) -> Result<AppSnapshot, String> {
+    let schema_version = match get("schema_version") {
         None => CURRENT_SCHEMA_VERSION,
         Some(value) => u32::try_from(
             value
@@ -76,43 +81,40 @@ fn load_snapshot(app: &AppHandle) -> Result<AppSnapshot, String> {
         format: "desktop-pet-backup".to_string(),
         schema_version,
         exported_at: chrono::Utc::now().to_rfc3339(),
-        pet: decode_store_value(store.get("pet"), "pet")?,
-        coins: decode_store_value(store.get("coins"), "coins")?,
-        tasks: decode_store_value(store.get("tasks"), "tasks")?,
-        goals: decode_store_value(store.get("goals"), "goals")?,
-        sessions: decode_store_value(store.get("sessions"), "sessions")?,
-        settings: decode_store_value(store.get("settings"), "settings")?,
-        timer_runtime: decode_store_value(store.get("timer_runtime"), "timer_runtime")?,
-        progress: decode_store_value(store.get("user_progress"), "user_progress")?,
-        summaries: decode_store_value(store.get("daily_summaries"), "daily_summaries")?,
+        pet: decode_store_value(get("pet"), "pet")?,
+        coins: decode_store_value(get("coins"), "coins")?,
+        tasks: decode_store_value(get("tasks"), "tasks")?,
+        goals: decode_store_value(get("goals"), "goals")?,
+        sessions: decode_store_value(get("sessions"), "sessions")?,
+        settings: decode_store_value(get("settings"), "settings")?,
+        timer_runtime: decode_store_value(get("timer_runtime"), "timer_runtime")?,
+        progress: decode_store_value(get("user_progress"), "user_progress")?,
+        summaries: decode_store_value(get("daily_summaries"), "daily_summaries")?,
         customization_loadouts: decode_store_value(
-            store.get("customization_loadouts"),
+            get("customization_loadouts"),
             "customization_loadouts",
         )?,
-        pet_events: decode_store_value(store.get("pet_events"), "pet_events")?,
-        pet_active_quest: decode_store_value(store.get("pet_active_quest"), "pet_active_quest")?,
+        pet_events: decode_store_value(get("pet_events"), "pet_events")?,
+        pet_active_quest: decode_store_value(get("pet_active_quest"), "pet_active_quest")?,
         focus_guardrail_events: decode_store_value(
-            store.get("focus_guardrail_events"),
+            get("focus_guardrail_events"),
             "focus_guardrail_events",
         )?,
-        achievement_state: decode_store_value(store.get("achievement_state"), "achievement_state")?,
+        achievement_state: decode_store_value(get("achievement_state"), "achievement_state")?,
         quest_recent_focus: decode_store_value(
-            store.get("pet_recent_focus_progress"),
+            get("pet_recent_focus_progress"),
             "pet_recent_focus_progress",
         )?,
         quest_recent_care: decode_store_value(
-            store.get("pet_recent_care_progress"),
+            get("pet_recent_care_progress"),
             "pet_recent_care_progress",
         )?,
-        quest_last_kind: decode_store_value(
-            store.get("pet_last_quest_kind"),
-            "pet_last_quest_kind",
-        )?,
+        quest_last_kind: decode_store_value(get("pet_last_quest_kind"), "pet_last_quest_kind")?,
         quest_last_roll_at: decode_store_value(
-            store.get("pet_last_quest_roll_at"),
+            get("pet_last_quest_roll_at"),
             "pet_last_quest_roll_at",
         )?,
-        break_events: decode_store_value(store.get("break_events"), "break_events")?,
+        break_events: decode_store_value(get("break_events"), "break_events")?,
     })
 }
 
@@ -253,7 +255,7 @@ pub fn get_app_diagnostics(app: AppHandle) -> Result<AppDiagnostics, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{sanitize_snapshot, save_with_rollback, validate_snapshot};
+    use super::{sanitize_snapshot, save_with_rollback, snapshot_from_store, validate_snapshot};
     use crate::models::{AchievementState, AppSnapshot, Task, CURRENT_SCHEMA_VERSION};
 
     #[test]
@@ -328,5 +330,49 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(persisted, serde_json::to_value(previous).unwrap());
+    }
+
+    const OLD_BACKUP: &str = include_str!("../../tests/fixtures/backup-v5-with-guard.json");
+    const OLD_STORE: &str = include_str!("../../tests/fixtures/store-v5-with-guard.json");
+
+    /// What this version does not write back from an old backup, as JSON
+    /// pointers. Everything else has to survive exactly.
+    const DROPPED: &[&str] = &[];
+
+    fn without_dropped(mut value: serde_json::Value) -> serde_json::Value {
+        for pointer in DROPPED {
+            let (parent, key) = pointer.rsplit_once('/').unwrap();
+            let gone = value
+                .pointer_mut(parent)
+                .and_then(|parent| parent.as_object_mut())
+                .and_then(|parent| parent.remove(key));
+            assert!(gone.is_some(), "the fixture has no {pointer}");
+        }
+        value
+    }
+
+    #[test]
+    fn an_old_backup_comes_back_unchanged() {
+        let snapshot: AppSnapshot = serde_json::from_str(OLD_BACKUP).unwrap();
+        validate_snapshot(&snapshot).unwrap();
+        assert_eq!(snapshot.coins.available(), 285);
+        assert_eq!(snapshot.progress.streak_days, 12);
+        assert_eq!(snapshot.pet.accessories, ["party_hat", "scarf"]);
+
+        let old = serde_json::from_str(OLD_BACKUP).unwrap();
+        let written = serde_json::to_value(sanitize_snapshot(snapshot)).unwrap();
+        assert_eq!(written, without_dropped(old));
+    }
+
+    #[test]
+    fn an_old_saved_store_loads_the_same_as_its_backup() {
+        let store: serde_json::Value = serde_json::from_str(OLD_STORE).unwrap();
+        let mut loaded = snapshot_from_store(|key| store.get(key).cloned()).unwrap();
+        let backup: AppSnapshot = serde_json::from_str(OLD_BACKUP).unwrap();
+        loaded.exported_at.clone_from(&backup.exported_at);
+        assert_eq!(
+            serde_json::to_value(loaded).unwrap(),
+            serde_json::to_value(sanitize_snapshot(backup)).unwrap()
+        );
     }
 }
