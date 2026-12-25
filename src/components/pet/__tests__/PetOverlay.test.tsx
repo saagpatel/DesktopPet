@@ -116,6 +116,38 @@ describe("PetOverlay", () => {
     expect(pet.swinging()).toBe(false);
   });
 
+  it("asks for no frames at rest, before and after it is carried", async () => {
+    const frames = vi.spyOn(globalThis, "requestAnimationFrame");
+    const pet = await show();
+    await pass(5_000);
+    expect(frames).not.toHaveBeenCalled();
+
+    await pet.hand("pointerdown", 0);
+    await pet.hand("pointermove", 60);
+    await pass(500);
+    expect(frames.mock.calls.length).toBeGreaterThan(20);
+
+    await pet.hand("pointerup", 60);
+    await pass(5_000);
+    frames.mockClear();
+    await pass(60_000);
+    expect(frames).not.toHaveBeenCalled();
+  });
+
+  it("comes to rest and back from the edge when a press follows a lost release", async () => {
+    const frames = vi.spyOn(globalThis, "requestAnimationFrame");
+    const pet = await show();
+    await pet.hand("pointerdown", 0);
+    await pet.hand("pointermove", 60);
+    vi.mocked(repairPetWindowPosition).mockClear();
+    await pet.hand("pointerdown", 60);
+    await pass(5_000);
+    expect(repairPetWindowPosition).toHaveBeenCalled();
+    frames.mockClear();
+    await pass(5_000);
+    expect(frames).not.toHaveBeenCalled();
+  });
+
   it("can be carried when calm, without swinging", async () => {
     saved.alwaysCalm = true;
     const pet = await show();

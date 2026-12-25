@@ -79,6 +79,8 @@ export function useCarry({ onLift, onMove, onDrop, onPat }: Carried) {
     return {
       onPointerDown: async (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0) return;
+        // The last release may never have arrived: let go before taking hold.
+        end();
         event.currentTarget.setPointerCapture(event.pointerId);
         dragged.current = false;
         const started: Press = {

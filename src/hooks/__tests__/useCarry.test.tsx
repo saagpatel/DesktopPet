@@ -98,6 +98,25 @@ describe("useCarry", () => {
     expect(setPosition).not.toHaveBeenCalled();
   });
 
+  it("lets go first when a press follows a release that never arrived", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerDown", 40, 0);
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    // The new press is one of its own: it can be a pat.
+    await send("pointerUp", 40, 0);
+    await send("click", 40, 0);
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    expect(seen.onPat).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps hold when another button is pressed on the way", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerDown", 40, 0, { button: 2 });
+    expect(seen.onDrop).not.toHaveBeenCalled();
+  });
+
   it("does not take a press that the system cancels for a pat", async () => {
     await send("pointerDown", 0, 0);
     await send("pointerCancel");
