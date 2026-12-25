@@ -76,6 +76,7 @@ describe("PetOverlay", () => {
       says: () => container.querySelector("img")!.alt,
       pat: () => fireEvent.click(container.querySelector("img")!),
       html: () => container.innerHTML,
+      parts: () => container.querySelectorAll("[data-part]").length,
       worn: () =>
         [...container.querySelectorAll("span")].map((item) => item.textContent),
       swinging: () => container.querySelector("[data-swinging]") !== null,
@@ -222,11 +223,10 @@ describe("PetOverlay", () => {
   it("draws the grown penguin with wings and feet of their own, unless calm", async () => {
     const grown = { speciesId: "penguin", currentStage: 2 };
     starts(grown);
-    const parts = (html: string) => html.split("data-part=").length - 1;
-    expect(parts((await show()).html())).toBe(3);
+    expect((await show()).parts()).toBe(3);
     cleanup();
     starts(grown, { alwaysCalm: true });
-    expect(parts((await show()).html())).toBe(0);
+    expect((await show()).parts()).toBe(0);
   });
 
   it("can be carried when calm, without swinging", async () => {
