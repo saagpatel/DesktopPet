@@ -17,13 +17,15 @@ interface Point {
 }
 
 interface Carried {
-  onLift: () => void;
-  onDrop: () => void;
+  /** True from the press on, false when it ends, whatever became of it. */
+  onHold: (held: boolean) => void;
   /** A press that never became a drag, or one without a pointer. */
   onPat: () => void;
 }
 
 interface Press {
+  /** Another finger or a pen does not take part. */
+  pointer: number;
   from: Point;
   /** Where the window was, once the system has said so. */
   window: Point | null;
@@ -35,10 +37,10 @@ interface Press {
  * Drags the pet's window along with the pointer. macOS can drag a window by
  * itself, but then never says when it was let go, and a pet has to land.
  */
-export function useCarry({ onLift, onDrop, onPat }: Carried) {
-  const callbacks = useRef({ onLift, onDrop, onPat });
+export function useCarry({ onHold, onPat }: Carried) {
+  const callbacks = useRef({ onHold, onPat });
   useEffect(() => {
-    callbacks.current = { onLift, onDrop, onPat };
+    callbacks.current = { onHold, onPat };
   });
   const press = useRef<Press | null>(null);
   const dragged = useRef(false);
@@ -72,25 +74,28 @@ export function useCarry({ onLift, onDrop, onPat }: Carried) {
       send();
     };
 
-    const end = () => {
-      const { current } = press;
+    const end = ({ pointerId }: PointerEvent<HTMLElement>) => {
+      if (!press.current || press.current.pointer !== pointerId) return;
       press.current = null;
-      if (current?.moved) callbacks.current.onDrop();
+      callbacks.current.onHold(false);
     };
 
     return {
       onPointerDown: async (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0) return;
         // The last release may never have arrived: let go before taking hold.
-        end();
+        end(event);
+        if (press.current) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         dragged.current = false;
         const started: Press = {
+          pointer: event.pointerId,
           from: { x: event.screenX, y: event.screenY },
           window: null,
           moved: null,
         };
         press.current = started;
+        callbacks.current.onHold(true);
         try {
           // The last drag may still be on its way to where it was let go.
           while (sending.current) await sending.current;
@@ -108,9 +113,10 @@ export function useCarry({ onLift, onDrop, onPat }: Carried) {
       },
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
         const { current } = press;
-        if (!current) return;
+        if (!current || current.pointer !== event.pointerId) return;
         // The release never arrived, for example over another app's window.
-        if (event.buttons === 0) return end();
+        // Another button may be down.
+        if ((event.buttons & 1) === 0) return end(event);
         const moved = {
           x: event.screenX - current.from.x,
           y: event.screenY - current.from.y,
@@ -118,7 +124,6 @@ export function useCarry({ onLift, onDrop, onPat }: Carried) {
         if (!current.moved) {
           if (Math.hypot(moved.x, moved.y) < LIFT_AFTER) return;
           dragged.current = true;
-          callbacks.current.onLift();
         }
         current.moved = moved;
         place(current);

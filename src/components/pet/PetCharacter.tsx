@@ -74,7 +74,7 @@ export function PetCharacter({
   const drawing = (
     <img
       src={species.stageSprites[stageIndex]}
-      alt={`${species.name} stage ${stageIndex + 1}${calmMood ? `, ${MOOD_WORDS[calmMood]}` : ""}`}
+      alt={`${species.name} stage ${stageIndex + 1}${calmMood ? `, ${MOOD_WORDS[calmMood]}${patted ? ", smiling" : ""}` : ""}`}
       className={`w-[210px] h-[210px] object-contain drop-shadow-[0_10px_14px_rgba(15,23,42,0.14)] ${calmMood ? "" : motionClass}`}
     />
   );

@@ -1,9 +1,11 @@
 import { useEffect } from "react";
-import { invokeQuiet } from "../lib/tauri";
+import { invokeMaybe } from "../lib/tauri";
 import type { PetState } from "../store/types";
 
 /** How long a meal, a nap or a pat shows before the pet is itself again. */
 export const MOMENT_MS = 6_000;
+/** After a request that failed, for example because the store was not readable. */
+const RETRY_MS = 5_000;
 
 /**
  * Ends a passing pose. Care actions set one and nothing takes it back, so after
@@ -14,16 +16,23 @@ export const MOMENT_MS = 6_000;
  * window may be behind, so it only names the pose it has shown long enough. The
  * backend decides whether that one is still there and what comes next.
  */
-export function useSettle({
-  animationState,
-  poseId,
-}: Pick<PetState, "animationState" | "poseId">): void {
+export function useSettle(
+  { animationState, poseId }: Pick<PetState, "animationState" | "poseId">,
+  onSettled: () => void,
+): void {
   useEffect(() => {
-    const timer = setTimeout(
-      () => invokeQuiet("settle_pet", { poseId }),
-      MOMENT_MS,
-    );
-    return () => clearTimeout(timer);
+    let over = false;
+    const settle = async () => {
+      const answer = await invokeMaybe<PetState>("settle_pet", { poseId });
+      if (over) return;
+      if (answer) onSettled();
+      else timer = setTimeout(settle, RETRY_MS);
+    };
+    let timer = setTimeout(settle, MOMENT_MS);
+    return () => {
+      over = true;
+      clearTimeout(timer);
+    };
     // Poses saved by an older version all have the same empty id.
-  }, [animationState, poseId]);
+  }, [animationState, poseId, onSettled]);
 }

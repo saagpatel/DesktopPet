@@ -1,4 +1,5 @@
 import {
+  LogicalPosition,
   PhysicalPosition,
   Window,
   availableMonitors,
@@ -24,12 +25,20 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
-function normalizeWorkArea(monitor: Monitor): Rect {
+/** macOS places windows and screens in one space of points, but each is reported in
+ * its own pixels. Two screens of different scale only fit together in points. */
+const countsInPoints = () => navigator.userAgent.includes("Mac");
+
+function toRect(
+  position: { x: number; y: number },
+  size: { width: number; height: number },
+  scale: number,
+): Rect {
   return {
-    x: monitor.workArea.position.x,
-    y: monitor.workArea.position.y,
-    width: monitor.workArea.size.width,
-    height: monitor.workArea.size.height,
+    x: position.x / scale,
+    y: position.y / scale,
+    width: size.width / scale,
+    height: size.height / scale,
   };
 }
 
@@ -149,28 +158,28 @@ export async function repairPetWindowPosition(
   mayMove = () => true,
 ) {
   try {
-    const [position, size, monitors] = await Promise.all([
+    const inPoints = countsInPoints();
+    const [position, size, scale, monitors] = await Promise.all([
       targetWindow.outerPosition(),
       targetWindow.outerSize(),
+      inPoints ? targetWindow.scaleFactor() : 1,
       availableMonitors(),
     ]);
 
     const nextPosition = clampWindowRectToVisibleArea(
-      {
-        x: position.x,
-        y: position.y,
-        width: size.width,
-        height: size.height,
-      },
-      monitors.map(normalizeWorkArea),
+      toRect(position, size, scale),
+      monitors.map(({ workArea, scaleFactor }: Monitor) =>
+        toRect(workArea.position, workArea.size, inPoints ? scaleFactor : 1),
+      ),
     );
 
     if (!nextPosition.changed || !mayMove()) {
       return false;
     }
 
+    const { x, y } = nextPosition;
     await targetWindow.setPosition(
-      new PhysicalPosition(nextPosition.x, nextPosition.y),
+      inPoints ? new LogicalPosition(x, y) : new PhysicalPosition(x, y),
     );
     return true;
   } catch (error) {
