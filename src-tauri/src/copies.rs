@@ -10,6 +10,8 @@ use std::{
 
 use serde_json::Value;
 
+use crate::store::create_private;
+
 const CANNOT_BE_READ: &str =
     "Your saved data cannot be read or must not be changed. It is as it was";
 
@@ -69,14 +71,10 @@ fn move_away(file: &Path) -> io::Result<PathBuf> {
     Ok(kept)
 }
 
-/// An empty file for the fresh start, for the owner only. The plugin would make one that
-/// others can read. What is there by now is never touched.
+/// An empty file for the fresh start, which only the owner can open. What is there by
+/// now is never touched.
 fn make_empty(file: &Path) -> io::Result<()> {
-    let mut options = File::options();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(file).map(drop)
+    create_private(file).map(drop)
 }
 
 /// In plain words, because a person gets to see it when the app does not start.
@@ -94,7 +92,7 @@ fn is_link(path: &Path) -> bool {
 
 /// The saved file, if it is there. A pipe or a device is refused, and opening one
 /// does not wait.
-fn open_store(path: &Path) -> io::Result<Option<File>> {
+pub fn open_store(path: &Path) -> io::Result<Option<File>> {
     let mut options = File::options();
     options.read(true).write(true);
     #[cfg(unix)]
@@ -136,6 +134,11 @@ pub mod tests {
             self.0.join("store.json")
         }
 
+        /// No new file can be made here from now on.
+        pub fn block_saving(&self) {
+            fs::create_dir(self.0.join(crate::store::UNFINISHED)).unwrap();
+        }
+
         fn check(&self) -> io::Result<Entries> {
             read(&self.file())
         }
@@ -174,6 +177,20 @@ pub mod tests {
             assert!(folder.check().unwrap().is_empty());
             assert_eq!(fs::read(folder.kept()).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn data_that_is_damaged_twice_is_kept_twice() {
+        let folder = Folder::new();
+        for bytes in [b"{", b"["] {
+            fs::write(folder.file(), bytes).unwrap();
+            folder.check().unwrap();
+        }
+        let kept = folder
+            .moved()
+            .into_iter()
+            .map(|path| fs::read(path).unwrap());
+        assert_eq!(kept.collect::<std::collections::BTreeSet<_>>().len(), 2);
     }
 
     #[test]

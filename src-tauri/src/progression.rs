@@ -1,6 +1,6 @@
+use crate::storage::StoreExt;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_store::StoreExt;
 
 use crate::{
     events::{EVENT_ANALYTICS_CHANGED, EVENT_PROFILE_CHANGED},
