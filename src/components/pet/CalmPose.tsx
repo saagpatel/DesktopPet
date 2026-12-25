@@ -191,16 +191,22 @@ const layer = "absolute inset-0 w-full h-full pointer-events-none";
 
 interface Props {
   mood: CalmMood;
+  /** Just patted: it keeps its pose and smiles with its eyes. */
+  patted?: boolean;
   eyes?: StageEyes;
   anchors: Anchors;
   children: ReactNode;
 }
 
 /** Holds the pet in one still pose. Nothing in here moves. */
-export function CalmPose({ mood, eyes, anchors, children }: Props) {
+export function CalmPose({ mood, patted, eyes, anchors, children }: Props) {
   const pose = CALM_POSES[mood];
   return (
-    <div className="pet-still relative w-[210px] h-[210px]" data-mood={mood}>
+    <div
+      className="pet-still relative w-[210px] h-[210px]"
+      data-mood={mood}
+      data-patted={patted || undefined}
+    >
       {pose.prop && BACK[pose.prop] && (
         <svg viewBox="0 0 200 200" className={layer} aria-hidden="true">
           {BACK[pose.prop]}
@@ -216,7 +222,7 @@ export function CalmPose({ mood, eyes, anchors, children }: Props) {
         {children}
         {eyes && (
           <svg viewBox="0 0 200 200" className={layer} aria-hidden="true">
-            <Eyes eyes={eyes} shape={pose.eyes} />
+            <Eyes eyes={eyes} shape={patted ? "smiling" : pose.eyes} />
           </svg>
         )}
       </div>

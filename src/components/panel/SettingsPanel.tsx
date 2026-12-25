@@ -165,8 +165,8 @@ export function SettingsPanel({
           className="text-xs"
           style={{ color: "var(--muted-color)" }}
         >
-          Your pet holds one still pose for each mood. It already does this on
-          battery, or when Reduce Motion is on.
+          Your pet holds one still pose for each mood. It already does this when
+          Reduce Motion is on, or while a Mac runs on battery.
         </p>
         <label
           className="text-xs flex flex-col gap-1"

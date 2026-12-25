@@ -51,6 +51,30 @@ function createProps(
   };
 }
 
+describe("SettingsPanel calm controls", () => {
+  it("switches always calm on and off", async () => {
+    const user = userEvent.setup();
+    const props = createProps();
+    const { rerender } = render(<SettingsPanel {...props} />);
+    const box = () => screen.getByRole("checkbox", { name: "Always calm" });
+    expect(box()).not.toBeChecked();
+    expect(box()).toHaveAccessibleDescription(/one still pose for each mood/);
+
+    await user.click(box());
+    expect(props.onSetAlwaysCalm).toHaveBeenLastCalledWith(true);
+
+    rerender(
+      <SettingsPanel
+        {...props}
+        settings={{ ...baseSettings, alwaysCalm: true }}
+      />,
+    );
+    expect(box()).toBeChecked();
+    await user.click(box());
+    expect(props.onSetAlwaysCalm).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe("SettingsPanel data operations", () => {
   beforeEach(() => {
     vi.clearAllMocks();

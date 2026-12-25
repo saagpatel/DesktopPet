@@ -21,7 +21,10 @@ export function useCalm(alwaysCalm: boolean): boolean {
     return () => query.removeEventListener("change", follow);
   }, []);
 
+  // The battery only matters while nothing else keeps the pet still.
+  const askBattery = !alwaysCalm && !reducedMotion;
   useEffect(() => {
+    if (!askBattery) return;
     let cancelled = false;
     const check = async () => {
       const answer = await invokeMaybe<boolean>("is_on_battery");
@@ -33,7 +36,7 @@ export function useCalm(alwaysCalm: boolean): boolean {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [askBattery]);
 
   return alwaysCalm || reducedMotion || onBattery;
 }
