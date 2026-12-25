@@ -74,7 +74,7 @@ Run `make check` for the repository checks. Run `npm run security:scan` separate
 
 ## Architecture
 
-Two Tauri windows — a transparent always-on-top pet overlay (`pet.html`) and a controls panel (`panel.html`) — communicate via Tauri commands and events. The React Pomodoro hook runs the countdown; the Rust backend persists timer runtime and stores app state in `store.json` through the Tauri store plugin. Pet state and quest logic are managed by Rust commands and exposed through React hooks via commands and events. The shop catalog is defined in both TypeScript constants and Rust commands; purchases are handled in Rust.
+Two Tauri windows — a transparent always-on-top pet overlay (`pet.html`) and a controls panel (`panel.html`) — communicate via Tauri commands and events. The React Pomodoro hook runs the countdown; the Rust backend persists timer runtime and stores app state in `store.json` with a small store of its own (`src-tauri/src/store.rs`), which replaces the file in one step. Pet state and quest logic are managed by Rust commands and exposed through React hooks via commands and events. The shop catalog is defined in both TypeScript constants and Rust commands; purchases are handled in Rust.
 
 ## License
 

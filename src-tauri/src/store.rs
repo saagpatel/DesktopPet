@@ -22,13 +22,22 @@ pub const UNFINISHED: &str = "desktop-pet-unfinished-save.json";
 
 /// All clones are the same store.
 #[derive(Clone)]
-pub struct Store(Arc<Mutex<Inner>>);
+pub struct Store(Arc<Shared>);
 
-struct Inner {
+struct Shared {
     file: PathBuf,
+    /// Never held while the disk is busy, so that a command does not wait for it.
+    data: Mutex<Data>,
+    /// Held for a whole save. Whoever needs both takes this one first.
+    saving: Mutex<()>,
+}
+
+struct Data {
     entries: Entries,
-    /// The time of the last change that is not in the file yet.
-    unsaved: Option<Instant>,
+    /// Counts the changes, and how many of them are in the file.
+    changes: u64,
+    saved: u64,
+    last_change: Instant,
     /// A thread is waiting to save.
     waiting: bool,
 }
@@ -36,32 +45,33 @@ struct Inner {
 impl Store {
     /// With the entries that were read from the file. Neither reads nor writes.
     pub fn new(file: PathBuf, entries: Entries) -> Self {
-        Self(Arc::new(Mutex::new(Inner {
+        Self(Arc::new(Shared {
             file,
-            entries,
-            unsaved: None,
-            waiting: false,
-        })))
-    }
-
-    fn inner(&self) -> MutexGuard<'_, Inner> {
-        self.0.lock().unwrap()
+            data: Mutex::new(Data {
+                entries,
+                changes: 0,
+                saved: 0,
+                last_change: Instant::now(),
+                waiting: false,
+            }),
+            saving: Mutex::new(()),
+        }))
     }
 
     pub fn is_named(&self, name: &str) -> bool {
-        self.inner().file.ends_with(name)
+        self.0.file.ends_with(name)
     }
 
     pub fn get(&self, key: &str) -> Option<Value> {
-        self.inner().entries.get(key).cloned()
+        self.0.data().entries.get(key).cloned()
     }
 
     pub fn has(&self, key: &str) -> bool {
-        self.inner().entries.contains_key(key)
+        self.0.data().entries.contains_key(key)
     }
 
     pub fn entries(&self) -> Entries {
-        self.inner().entries.clone()
+        self.0.data().entries.clone()
     }
 
     pub fn set(&self, key: &str, value: Value) {
@@ -76,13 +86,14 @@ impl Store {
     }
 
     fn change(&self, change: impl FnOnce(&mut Entries)) {
-        let mut inner = self.inner();
-        change(&mut inner.entries);
-        inner.unsaved = Some(Instant::now());
-        if !inner.waiting {
+        let mut data = self.0.data();
+        change(&mut data.entries);
+        data.changes += 1;
+        data.last_change = Instant::now();
+        if !data.waiting {
             let store = Arc::downgrade(&self.0);
             // Without a thread, the next save or the exit takes this change along.
-            inner.waiting = thread::Builder::new()
+            data.waiting = thread::Builder::new()
                 .spawn(move || save_when_quiet(&store))
                 .is_ok();
         }
@@ -90,46 +101,69 @@ impl Store {
 
     /// Now, and the caller hears about it when it fails.
     pub fn save(&self) -> io::Result<()> {
-        self.inner().save()
+        self.0.save(true, write_all)
     }
 
     /// What is not in the file yet, before the app ends.
     pub fn save_changes(&self) {
-        self.inner().save_changes();
+        self.0.save_changes();
     }
 }
 
-impl Inner {
-    /// After an error the changes stay unsaved, and the next save tries them again.
-    fn save(&mut self) -> io::Result<()> {
-        let bytes = serde_json::to_vec_pretty(&self.entries)?;
-        replace_file(&self.file, |file| file.write_all(&bytes))?;
-        self.unsaved = None;
+fn write_all(file: &mut File, bytes: &[u8]) -> io::Result<()> {
+    file.write_all(bytes)
+}
+
+impl Shared {
+    fn data(&self) -> MutexGuard<'_, Data> {
+        self.data.lock().unwrap()
+    }
+
+    /// What changes while the file is being written stays unsaved, and so does
+    /// everything after an error. The next save takes it along.
+    fn save(
+        &self,
+        always: bool,
+        write: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let _saving = self.saving.lock().unwrap();
+        let (bytes, changes) = {
+            let data = self.data();
+            if !always && data.changes == data.saved {
+                return Ok(());
+            }
+            (serde_json::to_vec_pretty(&data.entries)?, data.changes)
+        };
+        replace_file(&self.file, |file| write(file, &bytes))?;
+        self.data().saved = changes;
         Ok(())
     }
 
-    fn save_changes(&mut self) {
-        if self.unsaved.is_some() {
-            if let Err(error) = self.save() {
-                eprintln!("The latest changes could not be saved: {error}");
-            }
+    fn save_changes(&self) {
+        if let Err(error) = self.save(false, write_all) {
+            // `eprintln!` would panic when the log is on the same full disk.
+            let _ = writeln!(
+                io::stderr(),
+                "The latest changes could not be saved: {error}"
+            );
         }
     }
 }
 
 /// Does not keep the store: when a start fails and gives it up, nothing is written later.
-fn save_when_quiet(store: &Weak<Mutex<Inner>>) {
+fn save_when_quiet(store: &Weak<Shared>) {
     loop {
         thread::sleep(QUIET);
         let Some(store) = store.upgrade() else {
             return;
         };
-        let mut inner = store.lock().unwrap();
-        if inner.unsaved.is_some_and(|last| last.elapsed() < QUIET) {
+        let mut data = store.data();
+        if data.changes != data.saved && data.last_change.elapsed() < QUIET {
             continue;
         }
-        inner.waiting = false;
-        return inner.save_changes();
+        data.waiting = false;
+        drop(data);
+        return store.save_changes();
     }
 }
 
@@ -347,6 +381,28 @@ mod tests {
         store.save().unwrap();
         assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 6);
         assert_eq!(names(&folder), ["store.json"]);
+    }
+
+    /// The disk may take its time. Commands go on, and what they change is not lost.
+    #[test]
+    fn a_change_during_a_save_does_not_wait_and_is_saved_later() {
+        let folder = Folder::with(b"{}");
+        let store = store(&folder);
+        store.set("coins", json!(1));
+        let (send, recv) = std::sync::mpsc::channel();
+        let same = store.clone();
+        thread::spawn(move || {
+            let saved = same.0.save(true, |file, bytes| {
+                assert_eq!(same.get("coins"), Some(json!(1)));
+                same.set("coins", json!(2));
+                file.write_all(bytes)
+            });
+            let _ = send.send(saved);
+        });
+        let saved = recv.recv_timeout(Duration::from_secs(10));
+        saved.expect("a command waited for the disk").unwrap();
+        store.save_changes();
+        assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 2);
     }
 
     #[test]
