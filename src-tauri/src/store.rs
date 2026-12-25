@@ -39,9 +39,9 @@ struct State {
 }
 
 impl Store {
-    /// Reads the file. One that is not JSON is kept under another name, and the
-    /// store starts empty. One that cannot be read is an error, so that nothing is
-    /// written over it.
+    /// Reads the file. One that is not JSON is copied to another name, and the
+    /// store starts empty; the file itself stays until the first save replaces it.
+    /// One that cannot be read is an error, so that nothing is written over it.
     fn open(path: PathBuf) -> io::Result<Self> {
         let path = behind_link(path)?;
         let entries = match fs::read(&path) {
@@ -49,7 +49,10 @@ impl Store {
                 Ok(entries) => entries,
                 Err(error) => {
                     let kept = broken_name(&path);
-                    fs::rename(&path, &kept)?;
+                    create_new(&kept).and_then(|mut file| {
+                        file.write_all(&bytes)?;
+                        flush(&file)
+                    })?;
                     eprintln!(
                         "The saved data could not be read ({error}). It was kept as {kept:?}"
                     );
@@ -134,38 +137,83 @@ fn behind_link(path: PathBuf) -> io::Result<PathBuf> {
 }
 
 fn broken_name(path: &Path) -> PathBuf {
-    let time = chrono::Utc::now().format("%Y%m%d-%H%M%S%3f");
-    path.with_extension(format!("broken-{time}.json"))
+    let time = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let id = uuid::Uuid::new_v4().simple();
+    path.with_extension(format!("broken-{time}-{id:.6}.json"))
 }
 
-/// Two running copies of the app must not fill the same file.
-fn beside_name(path: &Path) -> PathBuf {
-    path.with_extension(format!("{}.new", std::process::id()))
+/// Makes a file that was not there before, for the owner only.
+fn create_new(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)
 }
 
-/// Fills a file beside `path` and gives it the name only when it is complete.
+fn flush(file: &File) -> io::Result<()> {
+    match file.sync_all() {
+        // Some network drives have no such flush. The data still goes there.
+        Err(error) if has_no_flush(&error) => Ok(()),
+        flushed => flushed,
+    }
+}
+
+fn has_no_flush(error: &io::Error) -> bool {
+    // On a Mac these are ENOTTY and ENOTSUP, which have no kind of their own.
+    error.kind() == ErrorKind::Unsupported
+        || cfg!(target_os = "macos") && matches!(error.raw_os_error(), Some(25 | 45))
+}
+
+/// Gives the new file the rights of the old one. A file that must not be written
+/// stays as it is, although its folder would allow to replace it.
+fn take_over_rights(path: &Path, new: &File) -> io::Result<()> {
+    let old = match File::options().read(true).write(true).open(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        opened => opened?,
+    };
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        let (from, to) = (old.as_raw_fd(), new.as_raw_fd());
+        // The mode and the access list. Both files stay open through the call.
+        let copied =
+            unsafe { libc::fcopyfile(from, to, std::ptr::null_mut(), libc::COPYFILE_SECURITY) };
+        if copied != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    new.set_permissions(old.metadata()?.permissions())
+}
+
+/// Fills a file beside `path` and gives it the name only when it is complete. After
+/// an error `path` is as it was.
 fn write_beside(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let beside = beside_name(path);
-    let written = File::create(&beside).and_then(|mut file| {
-        if let Ok(old) = fs::metadata(path) {
-            file.set_permissions(old.permissions())?;
-        }
-        fill(&mut file)?;
-        match file.sync_all() {
-            // Some network drives have no such flush. The data still goes there.
-            Err(error) if error.kind() == ErrorKind::Unsupported => {}
-            flushed => flushed?,
-        }
-        drop(file);
-        fs::rename(&beside, path)
-    });
+    let beside = path.with_extension(format!("{}.new", uuid::Uuid::new_v4()));
+    let mut file = create_new(&beside)?;
+    let filled = take_over_rights(path, &file)
+        .and_then(|()| fill(&mut file))
+        .and_then(|()| flush(&file));
+    drop(file);
+    let written = filled.and_then(|()| fs::rename(&beside, path));
     if written.is_err() {
         let _ = fs::remove_file(&beside);
+        return written;
     }
-    written
+    // The new name has to survive a power cut too. The new version already counts,
+    // so a failure here is no failure of the save.
+    #[cfg(unix)]
+    if let Some(Err(error)) = path.parent().map(|folder| File::open(folder)?.sync_all()) {
+        if !has_no_flush(&error) {
+            eprintln!("The folder of the saved data could not be flushed: {error}");
+        }
+    }
+    Ok(())
 }
 
 /// The stores that are open, by file name.
@@ -284,11 +332,11 @@ mod tests {
         assert_eq!(folder.names(), ["store.json"]);
     }
 
-    /// A folder where the new version should go makes every write fail.
-    fn block_writes(folder: &Folder) -> PathBuf {
-        let beside = beside_name(&folder.file());
-        fs::create_dir(&beside).unwrap();
-        beside
+    /// Makes the saved file read-only or writable again.
+    fn protect(folder: &Folder, protected: bool) {
+        let mut rights = fs::metadata(folder.file()).unwrap().permissions();
+        rights.set_readonly(protected);
+        fs::set_permissions(folder.file(), rights).unwrap();
     }
 
     #[test]
@@ -296,10 +344,11 @@ mod tests {
         let folder = Folder::new();
         let store = folder.open();
         store.replace_all(entries()).unwrap();
-        block_writes(&folder);
+        protect(&folder, true);
         let new = Entries::from([("coins".to_string(), json!(0))]);
         store.replace_all(new).unwrap_err();
         assert_eq!(locked(&store.state).entries, entries());
+        assert_eq!(folder.names(), ["store.json"]);
         assert_eq!(folder.open().get("coins"), entries().remove("coins"));
         assert_eq!(saved(&folder), entries());
     }
@@ -309,11 +358,11 @@ mod tests {
         let folder = Folder::new();
         let store = folder.open();
         store.replace_all(entries()).unwrap();
-        let blocked = block_writes(&folder);
+        protect(&folder, true);
         store.set("coins", json!(7));
         store.save().unwrap_err();
         assert_eq!(saved(&folder), entries());
-        fs::remove_dir(blocked).unwrap();
+        protect(&folder, false);
         store.save().unwrap();
         assert_eq!(saved(&folder)["coins"], json!(7));
     }
@@ -352,6 +401,20 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_new_file_never_goes_through_one_that_is_there() {
+        let folder = Folder::new();
+        let (other, link) = (folder.0.join("other"), folder.0.join("link"));
+        fs::write(&other, b"mine").unwrap();
+        std::os::unix::fs::symlink(&other, &link).unwrap();
+        for taken in [&other, &link] {
+            let error = create_new(taken).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        }
+        assert_eq!(fs::read(&other).unwrap(), b"mine");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_link_that_leads_nowhere_stops_the_start_and_stays() {
         let folder = Folder::new();
         let away = folder.0.join("disk/store.json");
@@ -367,13 +430,49 @@ mod tests {
         let real = folder.0.join("elsewhere.json");
         fs::write(&real, b"{").unwrap();
         std::os::unix::fs::symlink(&real, folder.file()).unwrap();
-        folder.open().replace_all(entries()).unwrap();
+        let store = folder.open();
+        assert_eq!(fs::read(&real).unwrap(), b"{", "it stays until a save");
+        store.replace_all(entries()).unwrap();
         assert!(fs::symlink_metadata(folder.file()).unwrap().is_symlink());
         assert_eq!(saved(&folder), entries());
         let names = folder.names();
         assert_eq!(names.len(), 3, "{names:?}");
         assert!(names[0].starts_with("elsewhere.broken-"), "{names:?}");
         assert_eq!(fs::read(folder.0.join(&names[0])).unwrap(), b"{");
+    }
+
+    /// The first save after a broken file fails, and the app starts again.
+    #[test]
+    fn a_broken_file_never_stops_the_next_start() {
+        let folder = Folder::new();
+        fs::write(folder.file(), b"{").unwrap();
+        let store = folder.open();
+        protect(&folder, true);
+        store.replace_all(entries()).unwrap_err();
+        assert_eq!(fs::read(folder.file()).unwrap(), b"{");
+        protect(&folder, false);
+        folder.open().replace_all(entries()).unwrap();
+        assert_eq!(saved(&folder), entries());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_access_list_of_the_file_stays() {
+        let run = |program: &str, words: &[&str], file: &Path| {
+            let done = std::process::Command::new(program)
+                .args(words)
+                .arg(file)
+                .output()
+                .unwrap();
+            assert!(done.status.success(), "{done:?}");
+            String::from_utf8(done.stdout).unwrap()
+        };
+        let folder = Folder::new();
+        folder.open().replace_all(entries()).unwrap();
+        run("/bin/chmod", &["+a", "guest deny read"], &folder.file());
+        folder.open().replace_all(entries()).unwrap();
+        let list = run("/bin/ls", &["-le"], &folder.file());
+        assert!(list.contains("guest deny read"), "{list}");
     }
 
     #[cfg(unix)]
