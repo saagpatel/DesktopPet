@@ -180,6 +180,7 @@ pub fn run() {
     }
     app.run(|app, event| {
         commands::panel::show_from_the_dock(app, &event);
+        commands::timer_runtime::save_at_exit(app, &event);
         storage::save_at_exit(app, &event);
     });
 }

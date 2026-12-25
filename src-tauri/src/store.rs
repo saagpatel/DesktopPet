@@ -405,6 +405,35 @@ mod tests {
         assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 2);
     }
 
+    /// A save that had to wait writes what is there when its turn comes, not what was.
+    #[test]
+    fn an_older_version_never_lands_after_a_newer_one() {
+        let folder = Folder::with(b"{}");
+        let store = store(&folder);
+        store.set("coins", json!(1));
+        let (writing, is_writing) = std::sync::mpsc::channel();
+        let (go_on, may_go_on) = std::sync::mpsc::channel();
+        let same = store.clone();
+        thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                same.0.save(true, |file, bytes| {
+                    writing.send(()).unwrap();
+                    may_go_on.recv().unwrap();
+                    file.write_all(bytes)
+                })
+            });
+            is_writing.recv().unwrap();
+            let second = scope.spawn(|| store.save());
+            // Time for the second save to begin and wait.
+            thread::sleep(QUIET / 2);
+            store.set("coins", json!(2));
+            go_on.send(()).unwrap();
+            first.join().unwrap().unwrap();
+            second.join().unwrap().unwrap();
+        });
+        assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 2);
+    }
+
     #[test]
     fn saves_at_the_same_time_lose_nothing() {
         let folder = Folder::with(b"{}");

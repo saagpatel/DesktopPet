@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A running timer is saved once a minute instead of every second. A pause, a new phase, a reset and the end of the app are still saved at once.
 - The app no longer replaces saved data that it is not allowed to read. It does not start then. On a Mac, an alert says why.
 
 ### Fixed
