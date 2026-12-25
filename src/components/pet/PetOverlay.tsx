@@ -13,6 +13,7 @@ import {
 } from "../../lib/tauri";
 import { useCalm } from "../../hooks/useCalm";
 import { useSettle } from "../../hooks/useSettle";
+import { knownAccessories } from "../../pets/accessoryBehavior";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { calmMood, type CalmMood } from "../../pets/calmPoses";
 import { getSpeciesPackById } from "../../pets/species";
@@ -25,6 +26,7 @@ export function PetOverlay() {
   const [pet, setPet] = useState<PetState>({
     currentStage: 0,
     animationState: "idle",
+    poseId: "",
     accessories: [],
     totalPomodoros: 0,
     speciesId: "penguin",
@@ -60,11 +62,33 @@ export function PetOverlay() {
     null,
   );
   const lastInteractionAtRef = useRef(0);
+  const shownPoseRef = useRef("");
+  // Its own flag, not a stronger focus mode: focus turns every mood into idle,
+  // and a still pet needs its mood to say anything at all.
+  const calm = useCalm(settings.alwaysCalm);
+  const calmRef = useRef(calm);
+  useEffect(() => {
+    calmRef.current = calm;
+  }, [calm]);
+
+  const showPat = useCallback(() => {
+    setAnimOverride("clicked");
+    if (clickTimeoutRef.current) {
+      clearTimeout(clickTimeoutRef.current);
+    }
+    // Moving, it wiggles. Still, only its eyes answer, so it gets longer to be seen.
+    clickTimeoutRef.current = setTimeout(
+      () => setAnimOverride(null),
+      calmRef.current ? CALM_PAT_MS : 400,
+    );
+  }, []);
 
   useEffect(() => {
+    let changed = false;
     invokeOr<PetState>("get_pet_state", undefined, {
       currentStage: 0,
       animationState: "idle",
+      poseId: "",
       accessories: [],
       totalPomodoros: 0,
       speciesId: "penguin",
@@ -80,12 +104,27 @@ export function PetOverlay() {
       scene: "meadow",
       lastInteraction: null,
       lastCareUpdateAt: new Date().toISOString(),
-    }).then(setPet);
+    }).then((loaded) => {
+      // A change that came in meanwhile is newer than this answer.
+      if (changed) return;
+      shownPoseRef.current = loaded.poseId;
+      setPet(loaded);
+    });
 
     let cancelled = false;
     let unlisten = () => {};
     listenSafe<PetState>(EVENT_PET_STATE_CHANGED, (event) => {
-      setPet(event.payload);
+      changed = true;
+      const next = event.payload;
+      // A pat from the panel arrives only here. The same pose can arrive twice.
+      if (
+        next.animationState === "clicked" &&
+        next.poseId !== shownPoseRef.current
+      ) {
+        showPat();
+      }
+      shownPoseRef.current = next.poseId;
+      setPet(next);
     }).then((fn) => {
       if (cancelled) {
         fn();
@@ -98,7 +137,7 @@ export function PetOverlay() {
       cancelled = true;
       unlisten();
     };
-  }, []);
+  }, [showPat]);
 
   useEffect(() => {
     invokeOr<Settings>("get_settings", undefined, {
@@ -194,9 +233,7 @@ export function PetOverlay() {
   useSettle(pet);
 
   const species = getSpeciesPackById(pet.speciesId);
-  // Its own flag, not a stronger focus mode: focus turns every mood into idle,
-  // and a still pet needs its mood to say anything at all.
-  const calm = useCalm(settings.alwaysCalm);
+  const accessories = knownAccessories(pet.accessories);
   const moodRef = useRef<CalmMood>("idle");
   const mood = calmMood(pet.animationState, moodRef.current);
   useEffect(() => {
@@ -204,7 +241,7 @@ export function PetOverlay() {
   }, [mood]);
   const composedBehavior = composePetBehavior({
     species,
-    accessories: pet.accessories,
+    accessories,
     lastInteraction: pet.lastInteraction,
     animationState: animOverride ?? pet.animationState,
     animationBudget: settings.animationBudget,
@@ -213,15 +250,7 @@ export function PetOverlay() {
   });
 
   const handleClick = useCallback(() => {
-    setAnimOverride("clicked");
-    if (clickTimeoutRef.current) {
-      clearTimeout(clickTimeoutRef.current);
-    }
-    // Moving, it wiggles. Still, only its eyes answer, so it gets longer to be seen.
-    clickTimeoutRef.current = setTimeout(
-      () => setAnimOverride(null),
-      calm ? CALM_PAT_MS : 400,
-    );
+    showPat();
     const now = Date.now();
     if (
       now - lastInteractionAtRef.current <
@@ -231,7 +260,7 @@ export function PetOverlay() {
     }
     lastInteractionAtRef.current = now;
     void invokeMaybe<PetState>("pet_interact", { action: "pet" });
-  }, [calm, composedBehavior.interactionCooldownMs]);
+  }, [showPat, composedBehavior.interactionCooldownMs]);
 
   const handleDrag = useCallback(() => {
     startDraggingSafe();
@@ -273,7 +302,7 @@ export function PetOverlay() {
           <div className={calm ? "" : composedBehavior.accessoryClasses}>
             <PetCharacter
               stage={pet.currentStage}
-              accessories={pet.accessories}
+              accessories={accessories}
               speciesId={pet.speciesId}
               speciesMotionClass={composedBehavior.speciesMotionClass}
               calmMood={calm ? mood : undefined}

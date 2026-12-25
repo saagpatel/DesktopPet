@@ -50,6 +50,7 @@ const settings: Settings = {
 const pet: PetState = {
   currentStage: 0,
   animationState: "idle",
+  poseId: "",
   accessories: [],
   totalPomodoros: 0,
   speciesId: "penguin",

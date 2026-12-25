@@ -70,6 +70,12 @@ export const ACCESSORY_BEHAVIOR_PROFILES: Record<
   },
 };
 
+/** Leaves out what this version does not know: a backup can hold any word. */
+export function knownAccessories(accessories: string[]): ShopItemId[] {
+  const known = Object.keys(ACCESSORY_BEHAVIOR_PROFILES);
+  return accessories.filter((id): id is ShopItemId => known.includes(id));
+}
+
 export function getAccessoryBehaviorProfile(accessoryId: ShopItemId) {
   return ACCESSORY_BEHAVIOR_PROFILES[accessoryId];
 }

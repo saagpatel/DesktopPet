@@ -72,6 +72,7 @@ describe("photo booth", () => {
     const pet: PetState = {
       currentStage: 0,
       animationState: "idle",
+      poseId: "",
       accessories: [],
       totalPomodoros: 2,
       speciesId: "penguin",
@@ -133,6 +134,7 @@ describe("photo booth", () => {
     const pet: PetState = {
       currentStage: 1,
       animationState: "idle",
+      poseId: "",
       accessories: [],
       totalPomodoros: 8,
       speciesId: "cat",
