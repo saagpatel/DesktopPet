@@ -20,6 +20,13 @@ pub type Entries = BTreeMap<String, Value>;
 /// there or empty has nothing yet. What is not a JSON object is kept under another
 /// name. As long as the file is good, nothing is touched.
 pub fn read(file: &Path) -> io::Result<Entries> {
+    read_or_start_fresh(file, make_empty)
+}
+
+fn read_or_start_fresh(
+    file: &Path,
+    make_fresh: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<Entries> {
     let closed = |error| explain(error, CANNOT_BE_READ, file);
     let Some(mut store) = open_store(file).map_err(closed)? else {
         return Ok(Entries::new());
@@ -36,11 +43,17 @@ pub fn read(file: &Path) -> io::Result<Entries> {
             let text = "Your saved data is damaged, and it could not be moved out of the way. It is as it was";
             explain(error, text, file)
         })?;
-        eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
-        make_empty(file).map_err(|error| {
+        make_fresh(file).map_err(|error| {
+            // Back under its own name, so that the next start does not take it for a first
+            // one. Not when something else is there by now.
+            if error.kind() != ErrorKind::AlreadyExists && fs::rename(&kept, file).is_ok() {
+                let text = "Your saved data is damaged, and the app cannot start fresh. It is as it was";
+                return explain(error, text, file);
+            }
             let text = "Your saved data is damaged. It was kept, but the app cannot start fresh";
             explain(error, text, &kept)
         })?;
+        eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
         Ok(Entries::new())
     })
 }
@@ -161,6 +174,28 @@ pub mod tests {
             assert!(folder.check().unwrap().is_empty());
             assert_eq!(fs::read(folder.kept()).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn a_fresh_file_that_cannot_be_made_stops_the_start() {
+        // Another program puts a file there at the last moment. It is not touched.
+        let folder = Folder::with(b"{");
+        let checked = read_or_start_fresh(&folder.file(), |file| {
+            fs::write(file, b"other").unwrap();
+            make_empty(file)
+        });
+        let error = checked.err().unwrap().to_string();
+        assert!(error.contains("It was kept"), "{error}");
+        assert_eq!(fs::read(folder.file()).unwrap(), b"other");
+        assert_eq!(fs::read(folder.kept()).unwrap(), b"{");
+
+        // The disk is full. The damaged file is back, and the next start sees it again.
+        let folder = Folder::with(b"{");
+        let checked = read_or_start_fresh(&folder.file(), |_| Err(ErrorKind::StorageFull.into()));
+        let error = checked.err().unwrap().to_string();
+        assert!(error.contains("It is as it was"), "{error}");
+        assert_eq!(fs::read(folder.file()).unwrap(), b"{");
+        assert!(folder.moved().is_empty());
     }
 
     /// Nothing is made or changed, so a start is what it always was.

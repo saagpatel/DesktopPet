@@ -142,6 +142,43 @@ mod tests {
         assert!(!saved.contains_key("old"));
     }
 
+    /// Right after the call, and not only when the plugin saves by itself.
+    #[test]
+    fn data_that_was_brought_up_to_date_is_saved_or_the_start_stops() {
+        use crate::copies::{self, tests::Folder};
+        use std::fs;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let app = mock_builder()
+            .plugin(tauri_plugin_store::Builder::default().build())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        // Nothing is missing, so the version alone has to lead to a save.
+        let old = br#"{"schema_version": 4, "pet": {"accessories": ["scarf"]}, "coins": {},
+            "settings": {}, "timer_runtime": {}, "achievement_state": {}}"#;
+
+        let folder = Folder::with(old);
+        let entries = copies::read(&folder.file()).unwrap();
+        let store = open_store(app.handle(), folder.file(), entries).unwrap();
+        ensure_schema_version(&store).unwrap();
+        let saved: Entries = serde_json::from_slice(&fs::read(folder.file()).unwrap()).unwrap();
+        assert_eq!(saved["schema_version"], CURRENT_SCHEMA_VERSION);
+        assert_eq!(saved["pet"], store.get("pet").unwrap());
+        assert_ne!(saved["pet"], json!({ "accessories": ["scarf"] }));
+
+        let folder = Folder::with(old);
+        let entries = copies::read(&folder.file()).unwrap();
+        let store = open_store(app.handle(), folder.file(), entries).unwrap();
+        let mut rights = fs::metadata(folder.file()).unwrap().permissions();
+        rights.set_readonly(true);
+        fs::set_permissions(folder.file(), rights).unwrap();
+        if fs::File::options().write(true).open(folder.file()).is_ok() {
+            return; // Root may do everything.
+        }
+        let error = ensure_schema_version(&store).unwrap_err();
+        assert!(error.contains("could not be saved"), "{error}");
+        assert_eq!(fs::read(folder.file()).unwrap(), old);
+    }
+
     #[test]
     fn a_start_with_data_that_is_up_to_date_writes_nothing() {
         use crate::copies::{self, tests::Folder};
