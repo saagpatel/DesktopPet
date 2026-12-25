@@ -44,30 +44,33 @@ export function useCarry({ onLift, onMove, onDrop, onPat }: Carried) {
   const press = useRef<Press | null>(null);
   const dragged = useRef(false);
   const wanted = useRef<Point | null>(null);
-  const sending = useRef(false);
+  const sending = useRef<Promise<void> | null>(null);
 
   return useMemo(() => {
     /** One position on its way at a time; only the newest one matters. */
-    const send = async () => {
-      if (sending.current) return;
-      sending.current = true;
-      try {
-        while (wanted.current) {
-          const { x, y } = wanted.current;
-          wanted.current = null;
+    const sendAll = async () => {
+      while (wanted.current) {
+        const { x, y } = wanted.current;
+        wanted.current = null;
+        try {
           await getCurrentWindow().setPosition(new LogicalPosition(x, y));
+        } catch (error) {
+          console.warn("[petWindow:carry]", error);
         }
-      } catch (error) {
-        console.warn("[petWindow:carry]", error);
-      } finally {
-        sending.current = false;
       }
+    };
+    const send = () => {
+      if (sending.current) return;
+      sending.current = sendAll().finally(() => {
+        sending.current = null;
+        if (wanted.current) send();
+      });
     };
 
     const place = ({ window, moved }: Press) => {
       if (!window || !moved) return;
       wanted.current = { x: window.x + moved.x, y: window.y + moved.y };
-      void send();
+      send();
     };
 
     const end = () => {
@@ -90,6 +93,8 @@ export function useCarry({ onLift, onMove, onDrop, onPat }: Carried) {
         };
         press.current = started;
         try {
+          // The last drag may still be on its way to where it was let go.
+          while (sending.current) await sending.current;
           const current = getCurrentWindow();
           const [position, scale] = await Promise.all([
             current.outerPosition(),

@@ -193,7 +193,8 @@ export function PetOverlay() {
     }
     moveRepairTimeoutRef.current = setTimeout(() => {
       // In the hand it may go past the edge. It comes back when it is let go.
-      if (!heldRef.current) void repairPetWindowPosition(getCurrentWindow());
+      const free = () => !heldRef.current;
+      if (free()) void repairPetWindowPosition(getCurrentWindow(), free);
     }, 180);
   }, []);
 

@@ -169,6 +169,23 @@ describe("useCarry", () => {
     expect(setPosition).toHaveBeenLastCalledWith({ x: 440, y: 300 });
   });
 
+  it("starts from where the last drag ends, not from where it still is", async () => {
+    let finish = () => {};
+    setPosition.mockImplementationOnce(
+      () => new Promise<void>((done) => (finish = done)),
+    );
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerUp", 40, 0);
+    outerPosition.mockClear();
+    await send("pointerDown", 40, 0);
+    await send("pointerMove", 50, 0);
+    expect(outerPosition).not.toHaveBeenCalled();
+    outerPosition.mockResolvedValue({ x: 880, y: 600 });
+    await act(async () => finish());
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 450, y: 300 });
+  });
+
   it("ignores the other mouse buttons", async () => {
     await send("pointerDown", 0, 0, { button: 2 });
     await send("pointerMove", 90, 90);

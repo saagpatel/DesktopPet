@@ -142,8 +142,11 @@ async function resolvePetWindow() {
   }
 }
 
+/** Brings the window back from past an edge. `mayMove` is asked right before the
+ * move: a hand may have taken hold while the screens were read. */
 export async function repairPetWindowPosition(
   targetWindow = getCurrentWindow(),
+  mayMove = () => true,
 ) {
   try {
     const [position, size, monitors] = await Promise.all([
@@ -162,7 +165,7 @@ export async function repairPetWindowPosition(
       monitors.map(normalizeWorkArea),
     );
 
-    if (!nextPosition.changed) {
+    if (!nextPosition.changed || !mayMove()) {
       return false;
     }
 

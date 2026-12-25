@@ -184,6 +184,12 @@ describe("PetOverlay", () => {
     await pet.hand("pointerup", 60);
     await pass(1_000);
     expect(repairPetWindowPosition).toHaveBeenCalled();
+    // Lifted again while that one still reads the screens.
+    const mayMove = vi.mocked(repairPetWindowPosition).mock.lastCall![1]!;
+    expect(mayMove()).toBe(true);
+    await pet.hand("pointerdown", 60);
+    await pet.hand("pointermove", 120);
+    expect(mayMove()).toBe(false);
   });
 
   it.each(["sleeping", "constructor", ""])(
