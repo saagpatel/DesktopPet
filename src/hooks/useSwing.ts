@@ -96,6 +96,8 @@ export function useSwing(enabled: boolean): SwingHandle {
         wake();
       },
       carry: (x, y) => {
+        // Browsers repeat the last position when the page changes under the pointer.
+        if (x === hand.current.x && y === hand.current.y) return;
         hand.current = { x, y };
         if (swing.current.hanging) wake();
       },

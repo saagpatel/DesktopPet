@@ -179,6 +179,10 @@ describe("PetOverlay", () => {
     frames.mockClear();
     await pass(600_000);
     expect(frames).not.toHaveBeenCalled();
+    // The same place again, as browsers send it by themselves.
+    await pet.hand("pointermove", 60);
+    await pass(1_000);
+    expect(frames).not.toHaveBeenCalled();
     // It still hangs, and follows the hand again.
     expect(pet.swinging()).toBe(true);
     await pet.hand("pointermove", 120);
