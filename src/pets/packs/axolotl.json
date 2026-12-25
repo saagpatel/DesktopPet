@@ -10,12 +10,30 @@
     "blinkIntervalMs": [4800, 8400]
   },
   "interactionVerbs": [
-    { "id": "pet", "label": "Wave" },
-    { "id": "feed", "label": "Nibble" },
-    { "id": "play", "label": "Bubble" },
-    { "id": "nap", "label": "Drift" },
-    { "id": "clean", "label": "Splash" },
-    { "id": "train", "label": "Swim" }
+    {
+      "id": "pet",
+      "label": "Wave"
+    },
+    {
+      "id": "feed",
+      "label": "Nibble"
+    },
+    {
+      "id": "play",
+      "label": "Bubble"
+    },
+    {
+      "id": "nap",
+      "label": "Drift"
+    },
+    {
+      "id": "clean",
+      "label": "Splash"
+    },
+    {
+      "id": "train",
+      "label": "Swim"
+    }
   ],
   "behaviorProfile": {
     "motionBias": "calm",
@@ -28,9 +46,47 @@
     "axolotl-stage-2.svg"
   ],
   "accessoryAnchors": {
-    "head": { "x": 100, "y": 44 },
-    "neck": { "x": 100, "y": 120 },
-    "left": { "x": 44, "y": 126 },
-    "right": { "x": 156, "y": 126 }
-  }
+    "head": {
+      "x": 100,
+      "y": 44
+    },
+    "neck": {
+      "x": 100,
+      "y": 120
+    },
+    "left": {
+      "x": 44,
+      "y": 126
+    },
+    "right": {
+      "x": 156,
+      "y": 126
+    }
+  },
+  "stageEyes": [
+    {
+      "left": 82,
+      "right": 118,
+      "y": 106,
+      "rx": 10,
+      "ry": 10,
+      "lid": "#ffb9cf"
+    },
+    {
+      "left": 82,
+      "right": 118,
+      "y": 104,
+      "rx": 10.5,
+      "ry": 11,
+      "lid": "#ffabc6"
+    },
+    {
+      "left": 82,
+      "right": 118,
+      "y": 102,
+      "rx": 11,
+      "ry": 11,
+      "lid": "#ff9fbf"
+    }
+  ]
 }

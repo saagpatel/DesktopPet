@@ -1,3 +1,14 @@
+/** Where a drawing's eyes are, so a still pose can close or narrow them. */
+export interface StageEyes {
+  left: number;
+  right: number;
+  y: number;
+  rx: number;
+  ry: number;
+  /** Color of the face around the eyes. */
+  lid: string;
+}
+
 export interface PetSpeciesPack {
   schemaVersion: 1;
   id: string;
@@ -19,6 +30,7 @@ export interface PetSpeciesPack {
     chillPosture: "settle" | "hover" | "curl";
   };
   stageSprites: [string, string, string];
+  stageEyes?: [StageEyes, StageEyes, StageEyes];
   accessoryAnchors: {
     head: { x: number; y: number };
     neck: { x: number; y: number };
@@ -44,6 +56,7 @@ interface RawSpeciesPack {
   }>;
   behaviorProfile?: PetSpeciesPack["behaviorProfile"];
   stageSpriteFiles: [string, string, string];
+  stageEyes?: PetSpeciesPack["stageEyes"];
   accessoryAnchors: PetSpeciesPack["accessoryAnchors"];
 }
 
@@ -128,6 +141,7 @@ function normalizePack(
       chillPosture: behaviorProfile.chillPosture,
     },
     stageSprites,
+    stageEyes: input.stageEyes,
     accessoryAnchors: input.accessoryAnchors,
   };
 }

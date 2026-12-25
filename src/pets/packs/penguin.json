@@ -10,12 +10,30 @@
     "blinkIntervalMs": [3400, 6200]
   },
   "interactionVerbs": [
-    { "id": "pet", "label": "Pat" },
-    { "id": "feed", "label": "Snack" },
-    { "id": "play", "label": "Slide" },
-    { "id": "nap", "label": "Nap" },
-    { "id": "clean", "label": "Fluff" },
-    { "id": "train", "label": "Focus" }
+    {
+      "id": "pet",
+      "label": "Pat"
+    },
+    {
+      "id": "feed",
+      "label": "Snack"
+    },
+    {
+      "id": "play",
+      "label": "Slide"
+    },
+    {
+      "id": "nap",
+      "label": "Nap"
+    },
+    {
+      "id": "clean",
+      "label": "Fluff"
+    },
+    {
+      "id": "train",
+      "label": "Focus"
+    }
   ],
   "behaviorProfile": {
     "motionBias": "balanced",
@@ -28,9 +46,47 @@
     "penguin-stage-2.svg"
   ],
   "accessoryAnchors": {
-    "head": { "x": 100, "y": 40 },
-    "neck": { "x": 100, "y": 118 },
-    "left": { "x": 48, "y": 118 },
-    "right": { "x": 152, "y": 118 }
-  }
+    "head": {
+      "x": 100,
+      "y": 40
+    },
+    "neck": {
+      "x": 100,
+      "y": 118
+    },
+    "left": {
+      "x": 48,
+      "y": 118
+    },
+    "right": {
+      "x": 152,
+      "y": 118
+    }
+  },
+  "stageEyes": [
+    {
+      "left": 80,
+      "right": 120,
+      "y": 102,
+      "rx": 12,
+      "ry": 12,
+      "lid": "#7ec8e3"
+    },
+    {
+      "left": 82,
+      "right": 118,
+      "y": 70,
+      "rx": 12,
+      "ry": 13,
+      "lid": "#62bad8"
+    },
+    {
+      "left": 84,
+      "right": 116,
+      "y": 72,
+      "rx": 11,
+      "ry": 11,
+      "lid": "#3a97c4"
+    }
+  ]
 }
