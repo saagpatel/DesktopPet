@@ -136,7 +136,7 @@ export function resolvePetCardTheme(
     PHOTO_CARD_THEMES[key] ??
     SPECIES_FALLBACK_THEME[input.species.id] ??
     DEFAULT_THEME;
-  if (input.settings.petSkin === "neon") {
+  if (input.settings.petSkin !== "neon") {
     theme = {
       ...theme,
       titleColor: "#0f172a",

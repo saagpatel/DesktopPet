@@ -34,7 +34,7 @@
         "resizable": true,
         "minWidth": 320,
         "minHeight": 500,
-        "backgroundThrottling": "disabled"
+        "backgroundThrottling": "suspend"
       }
     ],
     "security": {
