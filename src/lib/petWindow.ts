@@ -6,6 +6,7 @@ import {
   getCurrentWindow,
   type Monitor,
 } from "@tauri-apps/api/window";
+import { inTurn } from "./windowTurns";
 
 const PET_WINDOW_LABEL = "pet";
 const WINDOW_EDGE_PADDING = 16;
@@ -153,11 +154,16 @@ async function resolvePetWindow() {
 }
 
 /** Brings the window back from past an edge. `mayMove` is asked right before the
- * move: a hand may have taken hold while the screens were read. */
-export async function repairPetWindowPosition(
+ * move: a hand may have taken hold while the screens were read. One that takes hold
+ * during the move waits for its end. */
+export function repairPetWindowPosition(
   targetWindow = getCurrentWindow(),
   mayMove = () => true,
 ) {
+  return inTurn(() => repair(targetWindow, mayMove));
+}
+
+async function repair(targetWindow: Window, mayMove: () => boolean) {
   try {
     const inPoints = countsInPoints();
     const [position, size, scale, monitors] = await Promise.all([

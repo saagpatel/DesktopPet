@@ -44,6 +44,25 @@ describe("useCalm", () => {
     expect(result.current).toBe(true);
   });
 
+  it("holds still until it knows about the battery, each time it has to ask", async () => {
+    let answer: (onBattery: boolean) => void = () => {};
+    const wait = () => new Promise<boolean>((resolve) => (answer = resolve));
+    vi.mocked(invokeMaybe).mockImplementation(wait);
+    const { result, rerender } = renderHook(({ on }) => useCalm(on), {
+      initialProps: { on: false },
+    });
+    expect(result.current).toBe(true);
+    answer(false);
+    await settle(0);
+    expect(result.current).toBe(false);
+    rerender({ on: true });
+    rerender({ on: false });
+    expect(result.current).toBe(true);
+    answer(false);
+    await settle(0);
+    expect(result.current).toBe(false);
+  });
+
   it("follows Reduce Motion while the app is open", async () => {
     const { result } = renderHook(() => useCalm(false));
     await settle(0);
@@ -52,6 +71,7 @@ describe("useCalm", () => {
     expect(result.current).toBe(true);
     reduced = false;
     act(() => tell());
+    await settle(0);
     expect(result.current).toBe(false);
   });
 

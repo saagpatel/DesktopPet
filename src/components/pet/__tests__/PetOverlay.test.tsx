@@ -63,9 +63,9 @@ describe("PetOverlay", () => {
 
   const show = async () => {
     const { container } = render(<PetOverlay />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    // First the settings are read, and then the battery, if they leave it to that.
+    await pass(0);
+    await pass(0);
     return {
       /** What the pet is doing, read from its animation. */
       shows: () =>
@@ -113,6 +113,15 @@ describe("PetOverlay", () => {
     const pet = await show();
     expect(pet.still()).toBeNull();
     expect(pet.shows()).toBe("working");
+  });
+
+  it("holds still while the settings are not read, also when that fails", async () => {
+    vi.mocked(invokeOr).mockImplementation(async (command, _, instead) =>
+      command === "get_settings" ? instead : defaultPet,
+    );
+    const pet = await show();
+    expect(pet.still()).not.toBeNull();
+    expect(pet.shows()).toBeUndefined();
   });
 
   it("holds the still pose of its mood when always calm is on", async () => {
@@ -269,7 +278,7 @@ describe("PetOverlay", () => {
     async (_, read, on) => {
       let saved: Record<string, object> = {
         get_pet_state: defaultPet,
-        get_settings: startSettings,
+        get_settings: { ...startSettings, alwaysCalm: true },
       };
       let tell = () => {};
       vi.mocked(listenSafe).mockImplementation(async (event, listener) => {
@@ -289,10 +298,11 @@ describe("PetOverlay", () => {
       const old = pet.html();
       saved = {
         get_pet_state: { ...defaultPet, animationState: "break" },
-        get_settings: { ...startSettings, alwaysCalm: true },
+        get_settings: startSettings,
       };
       act(() => tell());
       await act(async () => answers[2]());
+      await pass(0);
       const changed = pet.html();
       expect(changed).not.toBe(old);
       await act(async () => {
