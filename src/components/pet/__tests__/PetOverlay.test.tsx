@@ -1,19 +1,18 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EVENT_PET_STATE_CHANGED } from "../../../lib/events";
+import { defaultPet } from "../../../hooks/usePet";
 import {
-  invokeMaybe,
-  invokeOr,
-  invokeQuiet,
-  listenSafe,
-} from "../../../lib/tauri";
+  EVENT_PET_STATE_CHANGED,
+  EVENT_SETTINGS_CHANGED,
+} from "../../../lib/events";
+import { invokeMaybe, invokeOr, listenSafe } from "../../../lib/tauri";
+import type { PetState } from "../../../store/types";
 import { PetOverlay } from "../PetOverlay";
 
 vi.mock("../../../lib/tauri", async (original) => ({
   ...(await original<typeof import("../../../lib/tauri")>()),
-  invokeMaybe: vi.fn(async () => null),
+  invokeMaybe: vi.fn(),
   invokeOr: vi.fn(),
-  invokeQuiet: vi.fn(),
   listenSafe: vi.fn(async () => () => {}),
 }));
 vi.mock("../../../lib/petWindow", () => ({
@@ -26,14 +25,18 @@ const LASTING: Record<string, string | undefined> = {
   break: "break",
 };
 
-describe("PetOverlay", () => {
-  let saved: { alwaysCalm: boolean };
+const startSettings = {
+  alwaysCalm: false,
+  animationBudget: "medium",
+  focusModeEnabled: false,
+  quietModeEnabled: true,
+};
 
+describe("PetOverlay", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    saved = { alwaysCalm: false };
-    vi.mocked(invokeMaybe).mockClear();
-    vi.mocked(invokeQuiet).mockReset();
+    vi.mocked(invokeMaybe).mockReset();
+    vi.mocked(invokeMaybe).mockResolvedValue(null);
   });
   afterEach(() => vi.useRealTimers());
 
@@ -49,7 +52,9 @@ describe("PetOverlay", () => {
           .querySelector("[class*='anim-']")
           ?.className.match(/anim-(?!budget)(\w+)/)?.[1],
       still: () => container.querySelector<HTMLElement>(".pet-still"),
+      says: () => container.querySelector("img")!.alt,
       pat: () => fireEvent.click(container.querySelector("img")!),
+      html: () => container.innerHTML,
       worn: () =>
         [...container.querySelectorAll("span")].map((item) => item.textContent),
     };
@@ -59,15 +64,14 @@ describe("PetOverlay", () => {
       await vi.advanceTimersByTimeAsync(ms);
     });
 
-  /** The backend's first answers. */
-  const starts = (pet: object) =>
+  /** What the backend answers when the window asks. */
+  const starts = (pet: object, settings: object = {}) =>
     vi
       .mocked(invokeOr)
-      .mockImplementation(async (command, _, fallback) =>
-        Object.assign(
-          fallback as object,
-          command === "get_settings" ? saved : pet,
-        ),
+      .mockImplementation(async (command) =>
+        command === "get_settings"
+          ? { ...startSettings, ...settings }
+          : { ...defaultPet, ...pet },
       );
 
   it("moves when calm is off", async () => {
@@ -78,16 +82,14 @@ describe("PetOverlay", () => {
   });
 
   it("holds the still pose of its mood when always calm is on", async () => {
-    saved.alwaysCalm = true;
-    starts({ animationState: "working" });
+    starts({ animationState: "working" }, { alwaysCalm: true });
     const pet = await show();
     expect(pet.still()?.dataset.mood).toBe("working");
     expect(pet.shows()).toBeUndefined();
   });
 
   it("answers a pat with its eyes and keeps its pose when calm", async () => {
-    saved.alwaysCalm = true;
-    starts({ animationState: "working" });
+    starts({ animationState: "working" }, { alwaysCalm: true });
     const pet = await show();
     const eyes = pet.still()!.innerHTML;
     pet.pat();
@@ -96,43 +98,84 @@ describe("PetOverlay", () => {
       patted: "true",
     });
     expect(pet.still()!.innerHTML).not.toBe(eyes);
+    expect(pet.says()).toBe("Penguin stage 1, working, smiling");
     expect(invokeMaybe).toHaveBeenCalledWith("pet_interact", { action: "pet" });
     await pass(1_200);
     expect(pet.still()!.innerHTML).toBe(eyes);
+    expect(pet.says()).toBe("Penguin stage 1, working");
   });
 
   it.each(["sleeping", "constructor", ""])(
     "rests when the saved state is %j, which has no pose",
     async (animationState) => {
-      saved.alwaysCalm = true;
-      starts({ animationState });
+      starts({ animationState }, { alwaysCalm: true });
       const pet = await show();
       expect(pet.still()?.dataset.mood).toBe("idle");
     },
   );
 
-  it.each([false, true])(
-    "leaves out what it cannot wear (%s)",
-    async (calm) => {
-      saved.alwaysCalm = calm;
-      starts({ accessories: ["crown", "constructor", "scarf"] });
+  it("wears what it knows, and each thing once", async () => {
+    const warn = vi.spyOn(console, "error");
+    starts({ accessories: ["crown", "scarf", "constructor", "scarf"] });
+    const pet = await show();
+    expect(pet.worn()).toEqual(["🧣"]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the pet", "get_pet_state", EVENT_PET_STATE_CHANGED],
+    ["the settings", "get_settings", EVENT_SETTINGS_CHANGED],
+  ])(
+    "keeps a change of %s that beats the first answer",
+    async (_, read, on) => {
+      let saved: Record<string, object> = {
+        get_pet_state: defaultPet,
+        get_settings: startSettings,
+      };
+      let tell = () => {};
+      vi.mocked(listenSafe).mockImplementation(async (event, listener) => {
+        if (event === on)
+          tell = () =>
+            listener({ event, id: 1, payload: saved[read] as never });
+        return () => {};
+      });
+      const answers: (() => void)[] = [];
+      vi.mocked(invokeOr).mockImplementation(async (command) => {
+        const answer = saved[command];
+        if (command === read)
+          await new Promise<void>((resolve) => answers.push(resolve));
+        return answer;
+      });
       const pet = await show();
-      expect(pet.worn()).toEqual(["🧣"]);
+      const old = pet.html();
+      saved = {
+        get_pet_state: { ...defaultPet, animationState: "break" },
+        get_settings: { ...startSettings, alwaysCalm: true },
+      };
+      act(() => tell());
+      await act(async () => answers[1]());
+      const changed = pet.html();
+      expect(changed).not.toBe(old);
+      await act(async () => answers[0]());
+      expect(pet.html()).toBe(changed);
+      vi.mocked(listenSafe).mockImplementation(async () => () => {});
     },
   );
 
   describe("after a care action", () => {
     let phase: string;
-    let stored: Record<string, unknown>;
+    let stored: PetState;
+    let settings: typeof startSettings;
     let poses: number;
-    let change: (next: object) => void;
+    let change: (next: Partial<PetState>) => void;
     /** Does what the backend does when a pose is over. */
     let settle: (poseId: unknown) => void;
 
     /** A backend that keeps the pet's state and tells about each change. */
     beforeEach(() => {
       phase = "idle";
-      stored = {};
+      stored = defaultPet;
+      settings = { ...startSettings };
       poses = 0;
       let tell = (_: { payload: unknown }) => {};
       vi.mocked(listenSafe).mockImplementation(async (event, listener) => {
@@ -143,10 +186,9 @@ describe("PetOverlay", () => {
         stored = { ...stored, ...next };
         tell({ payload: stored });
       };
-      vi.mocked(invokeOr).mockImplementation(async (command, _, fallback) => {
-        if (command === "get_settings") return Object.assign(fallback!, saved);
-        return (stored = { ...(fallback as object) });
-      });
+      vi.mocked(invokeOr).mockImplementation(async (command) =>
+        command === "get_settings" ? settings : stored,
+      );
       settle = (poseId) => {
         const lasting = LASTING[phase];
         const over = lasting && poseId === stored.poseId;
@@ -154,8 +196,9 @@ describe("PetOverlay", () => {
           over && lasting !== stored.animationState ? pose(lasting) : stored,
         );
       };
-      vi.mocked(invokeQuiet).mockImplementation((command, args) => {
+      vi.mocked(invokeMaybe).mockImplementation(async (command, args) => {
         if (command === "settle_pet") settle(args?.poseId);
+        return stored;
       });
     });
     afterEach(() => {
@@ -163,9 +206,13 @@ describe("PetOverlay", () => {
       vi.unstubAllGlobals();
     });
     const pose = (animationState: string) => ({
-      animationState,
+      animationState: animationState as PetState["animationState"],
       poseId: `pose ${(poses += 1)}`,
     });
+    const requests = () =>
+      vi
+        .mocked(invokeMaybe)
+        .mock.calls.filter(([command]) => command === "settle_pet").length;
     const does = (animationState: string) =>
       act(async () => change(pose(animationState)));
 
@@ -187,7 +234,7 @@ describe("PetOverlay", () => {
       ["a meal", "celebrating", "Reduce Motion"],
       ["a nap", "break", "Reduce Motion"],
     ])("ends the still pose of %s (%s) with %s", async (_, state, why) => {
-      saved.alwaysCalm = why === "always calm";
+      settings.alwaysCalm = why === "always calm";
       vi.stubGlobal("matchMedia", () => ({
         matches: why === "Reduce Motion",
         addEventListener: () => {},
@@ -202,7 +249,7 @@ describe("PetOverlay", () => {
     });
 
     it("smiles for a moment when the pat comes from the panel", async () => {
-      saved.alwaysCalm = true;
+      settings.alwaysCalm = true;
       phase = "work";
       const pet = await show();
       await does("working");
@@ -222,6 +269,19 @@ describe("PetOverlay", () => {
       expect(pet.still()!.dataset.patted).toBe("true");
     });
 
+    it("smiles too when the pat completes a quest at once", async () => {
+      settings.alwaysCalm = true;
+      const pet = await show();
+      await act(async () => {
+        change(pose("clicked"));
+        change(pose("celebrating"));
+      });
+      expect(pet.still()!.dataset).toMatchObject({
+        mood: "celebrating",
+        patted: "true",
+      });
+    });
+
     it("goes back to work when it was fed during a session", async () => {
       phase = "work";
       const pet = await show();
@@ -236,7 +296,7 @@ describe("PetOverlay", () => {
       await does("break");
       await pass(300_000);
       expect(pet.shows()).toBe("break");
-      expect(invokeQuiet).toHaveBeenCalledTimes(1);
+      expect(requests()).toBe(1);
     });
 
     it("leaves the step from a finished session to the timer", async () => {
@@ -289,7 +349,7 @@ describe("PetOverlay", () => {
       // The nap is saved and its event is still on the way.
       stored = { ...stored, ...pose("break") };
       await pass(1);
-      expect(invokeQuiet).toHaveBeenLastCalledWith("settle_pet", {
+      expect(invokeMaybe).toHaveBeenLastCalledWith("settle_pet", {
         poseId: meal,
       });
       expect(pet.shows()).toBe("break");
@@ -299,19 +359,32 @@ describe("PetOverlay", () => {
       expect(pet.shows()).toBe("idle");
     });
 
-    it("keeps a change that arrives before the first answer", async () => {
-      let answer = () => {};
-      vi.mocked(invokeOr).mockImplementation(async (command, _, fallback) => {
-        if (command === "get_settings") return Object.assign(fallback!, saved);
-        const early = { ...(fallback as object) };
-        await new Promise<void>((resolve) => (answer = resolve));
-        return early;
-      });
+    it("asks again when the request failed, until the pose is over", async () => {
       const pet = await show();
-      stored = { accessories: [], speciesId: "penguin", currentStage: 0 };
+      vi.mocked(invokeMaybe).mockResolvedValueOnce(null);
+      await does("celebrating");
+      await pass(6_000);
+      expect(pet.shows()).toBe("celebrating");
+      await pass(5_000);
+      expect(pet.shows()).toBe("idle");
+      vi.mocked(invokeMaybe).mockClear();
+      await pass(60_000);
+      // Only the new idle pose asks, once.
+      expect(requests()).toBe(1);
+    });
+
+    it("stops asking about a pose that has changed", async () => {
+      await show();
+      const meal = pose("celebrating");
+      await act(async () => change(meal));
+      vi.mocked(invokeMaybe).mockResolvedValueOnce(null);
+      await pass(6_000);
       await does("break");
-      await act(async () => answer());
-      expect(pet.shows()).toBe("break");
+      vi.mocked(invokeMaybe).mockClear();
+      await pass(60_000);
+      expect(invokeMaybe).not.toHaveBeenCalledWith("settle_pet", {
+        poseId: meal.poseId,
+      });
     });
   });
 });
