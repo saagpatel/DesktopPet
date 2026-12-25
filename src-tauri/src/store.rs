@@ -198,6 +198,23 @@ mod mac_rights {
         fn acl_free(list: *mut c_void) -> i32;
     }
 
+    /// Takes the whole access list away.
+    pub fn clear(file: &File) -> io::Result<()> {
+        // SAFETY: the file stays open to the end, and the list is freed once.
+        unsafe {
+            let list = acl_init(1);
+            if list.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let set = match acl_set_fd_np(file.as_raw_fd(), list, EXTENDED) {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            };
+            acl_free(list);
+            set
+        }
+    }
+
     /// Group, mode and access list. A new file has entries of its folder, so the
     /// list is replaced as a whole, also by an empty one.
     pub fn copy(old: &File, new: &File) -> io::Result<()> {
@@ -233,6 +250,16 @@ mod mac_rights {
     }
 }
 
+/// Removes a new file again. The rights it took over can forbid that.
+fn remove_new(path: &Path) {
+    #[cfg(target_os = "macos")]
+    let _ = File::options()
+        .write(true)
+        .open(path)
+        .and_then(|file| mac_rights::clear(&file));
+    let _ = fs::remove_file(path);
+}
+
 /// Makes and fills a new file with the rights of `like`. After an error it is gone.
 fn write_new(
     path: &Path,
@@ -245,7 +272,7 @@ fn write_new(
         .and_then(|()| flush(&file));
     drop(file);
     if filled.is_err() {
-        let _ = fs::remove_file(path);
+        remove_new(path);
     }
     filled
 }
@@ -259,7 +286,7 @@ fn write_beside(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> 
     let beside = path.with_extension(format!("{}.new", uuid::Uuid::new_v4()));
     write_new(&beside, path, fill)?;
     if let Err(error) = fs::rename(&beside, path) {
-        let _ = fs::remove_file(&beside);
+        remove_new(&beside);
         return Err(error);
     }
     // The new name has to survive a power cut too. The new version already counts,
@@ -533,6 +560,25 @@ mod tests {
         folder.open().replace_all(entries()).unwrap();
         let list = run("/bin/ls", &["-le"], &folder.file());
         assert!(list.contains("guest deny read"), "{list}");
+    }
+
+    /// Such a file cannot be replaced. Every try would leave a new file behind.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_file_that_must_not_be_deleted_leaves_nothing_beside_it() {
+        let folder = Folder::new();
+        folder.open().replace_all(entries()).unwrap();
+        run(
+            "/bin/chmod",
+            &["+a", "everyone deny delete"],
+            &folder.file(),
+        );
+        let new = Entries::from([("coins".to_string(), json!(0))]);
+        folder.open().replace_all(new).unwrap_err();
+        let names = folder.names();
+        run("/bin/chmod", &["-N"], &folder.file());
+        assert_eq!(names, ["store.json"]);
+        assert_eq!(saved(&folder), entries());
     }
 
     /// New files in this folder can be read by everyone. The data could not before.
