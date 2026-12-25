@@ -1,7 +1,8 @@
+use crate::AppHandle;
 use crate::{storage::StoreExt, store::Store};
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::{
     events::{
@@ -265,8 +266,8 @@ pub fn get_app_diagnostics(app: AppHandle) -> Result<AppDiagnostics, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        replace_or_restore, sanitize_snapshot, snapshot_from_store, validate_snapshot, Entries,
-        Entry,
+        replace_or_restore, sanitize_snapshot, snapshot_entries, snapshot_from_store,
+        validate_snapshot, Entries, Entry,
     };
     use crate::models::{AchievementState, AppSnapshot, Task, CURRENT_SCHEMA_VERSION};
     use std::cell::{Cell, RefCell};
@@ -401,6 +402,21 @@ mod tests {
             serde_json::to_value(loaded).unwrap(),
             serde_json::to_value(sanitize_snapshot(snapshot)).unwrap()
         );
+    }
+
+    /// A new entry has to be added to the ones that are checked.
+    #[test]
+    fn every_saved_entry_is_checked() {
+        let saved = snapshot_entries(AppSnapshot::default());
+        let mut saved: Vec<_> = saved.iter().map(|(key, _)| key.as_str()).collect();
+        saved.retain(|key| !["schema_version", "focus_guardrail_events"].contains(key));
+        let mut checked: Vec<_> = crate::storage::ENTRIES
+            .iter()
+            .map(|(key, _)| *key)
+            .collect();
+        saved.sort_unstable();
+        checked.sort_unstable();
+        assert_eq!(checked, saved);
     }
 
     const OLD_BACKUP: &str = include_str!("../../tests/fixtures/backup-v5-with-guard.json");

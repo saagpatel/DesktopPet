@@ -1,4 +1,4 @@
-use tauri::AppHandle;
+use crate::AppHandle;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

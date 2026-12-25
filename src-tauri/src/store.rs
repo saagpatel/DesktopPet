@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::copies::{self, Entries};
@@ -64,6 +65,17 @@ impl Store {
 
     pub fn get(&self, key: &str) -> Option<Value> {
         self.0.data().entries.get(key).cloned()
+    }
+
+    /// Nothing when there is no such entry. One that is there and does not fit is an
+    /// error, so that nobody saves a default over it.
+    pub fn read<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, String> {
+        self.get(key)
+            .map(|value| {
+                serde_json::from_value(value)
+                    .map_err(|error| format!("Stored {key} data is malformed: {error}"))
+            })
+            .transpose()
     }
 
     pub fn has(&self, key: &str) -> bool {

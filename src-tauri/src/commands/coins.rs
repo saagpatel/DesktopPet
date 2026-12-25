@@ -1,6 +1,7 @@
 use crate::storage::StoreExt;
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::events::EVENT_COINS_CHANGED;
 use crate::models::CoinBalance;
@@ -8,10 +9,7 @@ use crate::models::CoinBalance;
 #[tauri::command]
 pub fn get_coin_balance(app: AppHandle) -> Result<CoinBalance, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let coins: CoinBalance = store
-        .get("coins")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let coins: CoinBalance = store.read("coins")?.unwrap_or_default();
     Ok(coins)
 }
 
@@ -23,10 +21,7 @@ pub fn spend_coins(
 ) -> Result<CoinBalance, String> {
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut coins: CoinBalance = store
-        .get("coins")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut coins: CoinBalance = store.read("coins")?.unwrap_or_default();
 
     if coins.available() < amount {
         return Err("Insufficient coins".to_string());

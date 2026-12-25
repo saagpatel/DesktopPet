@@ -6,9 +6,10 @@ use crate::models::{
     Achievement, AchievementState, CoinBalance, DailySummary, PetState, UserProgress,
 };
 use crate::storage::StoreExt;
+use crate::AppHandle;
 use crate::StoreLock;
 use std::collections::HashMap;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{Emitter, State};
 
 /// Get all achievements with current progress
 #[tauri::command]
@@ -20,10 +21,7 @@ pub async fn get_achievements(
 
     let store = app.store("store.json").map_err(|e| e.to_string())?;
 
-    let achievement_state: AchievementState = store
-        .get("achievement_state")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let achievement_state: AchievementState = store.read("achievement_state")?.unwrap_or_default();
 
     // Initialize achievements if not present
     let achievements = if achievement_state.achievements.is_empty() {
@@ -53,10 +51,7 @@ pub async fn get_achievement_stats(
 
     let store = app.store("store.json").map_err(|e| e.to_string())?;
 
-    let achievement_state: AchievementState = store
-        .get("achievement_state")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let achievement_state: AchievementState = store.read("achievement_state")?.unwrap_or_default();
 
     Ok(crate::achievements::get_achievement_stats(
         &achievement_state.achievements,
@@ -74,35 +69,21 @@ pub async fn check_achievement_progress(
     let store = app.store("store.json").map_err(|e| e.to_string())?;
 
     // Load current state
-    let mut achievement_state: AchievementState = store
-        .get("achievement_state")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let mut achievement_state: AchievementState =
+        store.read("achievement_state")?.unwrap_or_default();
 
     // Initialize if needed
     if achievement_state.achievements.is_empty() {
         achievement_state.achievements = initialize_achievements();
     }
 
-    let user_progress: UserProgress = store
-        .get("user_progress")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let user_progress: UserProgress = store.read("user_progress")?.unwrap_or_default();
 
-    let pet: PetState = store
-        .get("pet")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let pet: PetState = store.read("pet")?.unwrap_or_default();
 
-    let coins: CoinBalance = store
-        .get("coins")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let coins: CoinBalance = store.read("coins")?.unwrap_or_default();
 
-    let daily_summaries: Vec<DailySummary> = store
-        .get("daily_summaries")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let daily_summaries: Vec<DailySummary> = store.read("daily_summaries")?.unwrap_or_default();
 
     let mut all_newly_unlocked = Vec::new();
 
@@ -172,10 +153,8 @@ pub async fn check_time_achievement(
 
     let store = app.store("store.json").map_err(|e| e.to_string())?;
 
-    let mut achievement_state: AchievementState = store
-        .get("achievement_state")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let mut achievement_state: AchievementState =
+        store.read("achievement_state")?.unwrap_or_default();
 
     // Initialize if needed
     if achievement_state.achievements.is_empty() {

@@ -1,6 +1,7 @@
-use crate::storage::StoreExt;
+use crate::storage::{require_readable, StoreExt};
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::events::{EVENT_COINS_CHANGED, EVENT_PET_STATE_CHANGED};
 use crate::models::{CoinBalance, PetEvent, PetQuest, PetState};
@@ -110,12 +111,7 @@ fn apply_care_decay(mut pet: PetState) -> PetState {
 
 fn load_pet(app: &AppHandle) -> Result<PetState, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let pet: PetState = match store.get("pet") {
-        None => PetState::default(),
-        Some(value) => serde_json::from_value(value)
-            .map_err(|error| format!("Stored pet data is malformed: {error}"))?,
-    };
-    Ok(apply_care_decay(pet))
+    Ok(apply_care_decay(store.read("pet")?.unwrap_or_default()))
 }
 
 fn save_pet(app: &AppHandle, pet: &PetState) -> Result<(), String> {
@@ -341,14 +337,8 @@ fn select_quest_template_for_pet(
 
 fn load_recent_quest_progress(app: &AppHandle) -> Result<(u32, u32), String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let focus: u32 = store
-        .get(QUEST_RECENT_FOCUS_KEY)
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or(0);
-    let care: u32 = store
-        .get(QUEST_RECENT_CARE_KEY)
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or(0);
+    let focus: u32 = store.read(QUEST_RECENT_FOCUS_KEY)?.unwrap_or(0);
+    let care: u32 = store.read(QUEST_RECENT_CARE_KEY)?.unwrap_or(0);
     Ok((focus.min(12), care.min(12)))
 }
 
@@ -397,9 +387,7 @@ fn apply_quest_progress(
 
 fn load_last_quest_kind(app: &AppHandle) -> Result<Option<String>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    Ok(store
-        .get(QUEST_LAST_KIND_KEY)
-        .and_then(|value| serde_json::from_value(value).ok()))
+    Ok(store.read(QUEST_LAST_KIND_KEY)?.flatten())
 }
 
 fn save_last_quest_kind(app: &AppHandle, quest_kind: &str) -> Result<(), String> {
@@ -412,9 +400,7 @@ fn load_last_quest_roll_at(
     app: &AppHandle,
 ) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let raw: Option<String> = store
-        .get(QUEST_LAST_ROLL_KEY)
-        .and_then(|value| serde_json::from_value(value).ok());
+    let raw: Option<String> = store.read(QUEST_LAST_ROLL_KEY)?.flatten();
     Ok(raw.and_then(|timestamp| {
         chrono::DateTime::parse_from_rfc3339(&timestamp)
             .ok()
@@ -449,10 +435,7 @@ fn quest_roll_cooldown_remaining(
 
 fn load_events(app: &AppHandle) -> Result<Vec<PetEvent>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    Ok(store
-        .get("pet_events")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default())
+    Ok(store.read("pet_events")?.unwrap_or_default())
 }
 
 fn save_events(app: &AppHandle, events: &[PetEvent]) -> Result<(), String> {
@@ -493,10 +476,7 @@ fn append_event(
 
 fn load_active_quest(app: &AppHandle) -> Result<Option<PetQuest>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    Ok(store
-        .get("pet_active_quest")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or(None))
+    Ok(store.read("pet_active_quest")?.flatten())
 }
 
 fn save_active_quest(app: &AppHandle, quest: Option<&PetQuest>) -> Result<(), String> {
@@ -543,9 +523,12 @@ fn follow(pet: &mut PetState, phase: &str) {
     }
 }
 
-/// Called with the store lock held, in the step that saves the timer's new phase.
+/// Called with the store lock held, in the step that saves the timer's new phase. The
+/// timer does not need the pet, so one that cannot be read is no error here.
 pub(crate) fn follow_timer(app: &AppHandle, phase: &str) -> Result<(), String> {
-    let mut pet = load_pet(app)?;
+    let Ok(mut pet) = load_pet(app) else {
+        return Ok(());
+    };
     follow(&mut pet, phase);
     save_pet(app, &pet)?;
     let _ = app.emit(EVENT_PET_STATE_CHANGED, &pet);
@@ -728,6 +711,8 @@ fn progress_active_quest(
     if !progressed {
         return Ok(None);
     }
+    let store = app.store("store.json").map_err(|e| e.to_string())?;
+    require_readable(&store, &["coins", "pet", "pet_events"])?;
     let _ = record_recent_quest_progress(app, progress_kind, delta);
 
     if !completed {
@@ -746,11 +731,7 @@ fn progress_active_quest(
 
     save_active_quest(app, None)?;
 
-    let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut coins: CoinBalance = store
-        .get("coins")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut coins: CoinBalance = store.read("coins")?.unwrap_or_default();
     coins.total = coins.total.saturating_add(quest.reward_coins);
     store.set("coins", json!(coins));
     let _ = app.emit(EVENT_COINS_CHANGED, &coins);
@@ -795,6 +776,7 @@ pub fn roll_pet_event(
     let pet = load_pet(&app)?;
     let now = chrono::Utc::now();
     let active_quest = load_active_quest(&app)?;
+    let mut events = load_events(&app)?;
     let event = if pet.hunger > 70 {
         PetEvent {
             id: uuid::Uuid::new_v4().to_string(),
@@ -867,7 +849,6 @@ pub fn roll_pet_event(
         }
     };
 
-    let mut events = load_events(&app)?;
     let duplicate_unresolved = events.iter().any(|existing| {
         !existing.resolved
             && existing.kind == event.kind

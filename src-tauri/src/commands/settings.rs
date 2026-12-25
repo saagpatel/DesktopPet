@@ -1,6 +1,7 @@
-use crate::storage::StoreExt;
+use crate::storage::{require_readable, StoreExt};
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::{
     events::{EVENT_PET_STATE_CHANGED, EVENT_SETTINGS_CHANGED},
@@ -151,19 +152,18 @@ fn sanitize_patch(mut patch: SettingsPatch) -> Result<SettingsPatch, String> {
     Ok(patch)
 }
 
-fn load_settings(app: &AppHandle) -> Result<Settings, String> {
+/// For a change. Settings that cannot be read are an error here.
+pub fn load_settings(app: &AppHandle) -> Result<Settings, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut settings = store
-        .get("settings")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut settings = store.read("settings")?.unwrap_or_default();
     sanitize_settings(&mut settings);
     Ok(settings)
 }
 
+/// To go by. The timer and the windows run with the default values when they have to.
 #[tauri::command]
 pub fn get_settings(app: AppHandle) -> Result<Settings, String> {
-    load_settings(&app)
+    Ok(load_settings(&app).unwrap_or_default())
 }
 
 #[tauri::command]
@@ -177,17 +177,18 @@ pub fn update_settings(
     let patch = sanitize_patch(patch)?;
     let patch_copy = patch.clone();
     let mut settings = load_settings(&app)?;
+    let new_looks = patch.pet_skin.is_some() || patch.pet_scene.is_some();
+    if new_looks {
+        require_readable(&store, &["pet"])?;
+    }
     patch.apply_to(&mut settings);
     sanitize_settings(&mut settings);
 
     store.set("settings", json!(settings));
     let _ = app.emit(EVENT_SETTINGS_CHANGED, &settings);
 
-    if patch_copy.pet_skin.is_some() || patch_copy.pet_scene.is_some() {
-        let mut pet: crate::models::PetState = store
-            .get("pet")
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+    if new_looks {
+        let mut pet: crate::models::PetState = store.read("pet")?.unwrap_or_default();
         if let Some(skin) = patch_copy.pet_skin {
             pet.skin = skin;
         }

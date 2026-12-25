@@ -1,6 +1,7 @@
 use crate::storage::StoreExt;
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::events::{EVENT_COINS_CHANGED, EVENT_PET_STATE_CHANGED};
 use crate::models::{CoinBalance, PetState};
@@ -66,10 +67,7 @@ pub fn purchase_item(
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
     let store = app.store("store.json").map_err(|e| e.to_string())?;
 
-    let mut pet: PetState = store
-        .get("pet")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut pet: PetState = store.read("pet")?.unwrap_or_default();
 
     if pet.owned_accessories.contains(&item_id) {
         return Err("Already owned".to_string());
@@ -81,10 +79,7 @@ pub fn purchase_item(
         .find(|i| i.id == item_id)
         .ok_or_else(|| "Item not found".to_string())?;
 
-    let mut coins: CoinBalance = store
-        .get("coins")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut coins: CoinBalance = store.read("coins")?.unwrap_or_default();
 
     if coins.available() < item.cost {
         return Err("Insufficient coins".to_string());

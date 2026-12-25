@@ -1,6 +1,7 @@
-use crate::storage::StoreExt;
+use crate::storage::{require_readable, StoreExt};
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::{
     events::EVENT_TIMER_RUNTIME_CHANGED,
@@ -116,6 +117,7 @@ pub fn save_timer_runtime(
         last_updated_at: chrono::Utc::now().to_rfc3339(),
         ..runtime
     };
+    require_readable(&store, &["timer_runtime"])?;
     store.set("timer_runtime", json!(runtime));
     let _ = app.emit(EVENT_TIMER_RUNTIME_CHANGED, &runtime);
     if runtime.phase != before {
@@ -124,6 +126,7 @@ pub fn save_timer_runtime(
     Ok(runtime)
 }
 
+/// The person resets the timer. That also replaces a saved one that cannot be read.
 #[tauri::command]
 pub fn clear_timer_runtime(
     app: AppHandle,

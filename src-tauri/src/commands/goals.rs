@@ -1,6 +1,7 @@
-use crate::storage::StoreExt;
+use crate::storage::{require_readable, StoreExt, REWARD_ENTRIES};
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::events::EVENT_GOALS_CHANGED;
 use crate::models::DailyGoal;
@@ -64,10 +65,7 @@ fn default_goals(date: &str) -> Vec<DailyGoal> {
 
 fn load_goals(app: &AppHandle) -> Result<Vec<DailyGoal>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let goals: Vec<DailyGoal> = store
-        .get("goals")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let goals: Vec<DailyGoal> = store.read("goals")?.unwrap_or_default();
 
     let date = today();
     let mut current_goals = if !goals.is_empty() && goals.iter().all(|goal| goal.date == date) {
@@ -75,10 +73,7 @@ fn load_goals(app: &AppHandle) -> Result<Vec<DailyGoal>, String> {
     } else {
         default_goals(&date)
     };
-    let breaks: Vec<String> = store
-        .get("break_events")
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default();
+    let breaks: Vec<String> = store.read("break_events")?.unwrap_or_default();
     if let Some(goal) = current_goals.iter_mut().find(|goal| goal.id == "breaks") {
         goal.progress = breaks_for_date(&breaks, &date).min(goal.target);
     }
@@ -98,10 +93,8 @@ pub fn record_break_completion(
     let store = app
         .store("store.json")
         .map_err(|error| format!("Could not open app state: {error}"))?;
-    let mut events: Vec<String> = store
-        .get("break_events")
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default();
+    let mut events: Vec<String> = store.read("break_events")?.unwrap_or_default();
+    require_readable(&store, &["goals"])?;
     events.push(chrono::Utc::now().to_rfc3339());
     store.set("break_events", json!(events));
     let goals = load_goals(&app)?;
@@ -160,6 +153,8 @@ pub fn update_goal_progress(
     progress: u32,
 ) -> Result<Vec<DailyGoal>, String> {
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
+    let store = app.store("store.json").map_err(|e| e.to_string())?;
+    require_readable(&store, REWARD_ENTRIES)?;
     let mut goals = load_goals(&app)?;
     let newly_completed = if let Some(goal) = goals.iter_mut().find(|g| g.id == goal_id) {
         let was_complete = goal.progress >= goal.target;
@@ -169,7 +164,6 @@ pub fn update_goal_progress(
     } else {
         return Err("Goal not found".to_string());
     };
-    let store = app.store("store.json").map_err(|e| e.to_string())?;
     store.set("goals", json!(goals));
     let _ = app.emit(EVENT_GOALS_CHANGED, &goals);
     if newly_completed {
