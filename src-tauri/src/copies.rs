@@ -42,8 +42,12 @@ impl Copies {
 
     fn check_with(file: PathBuf, flush: Flush) -> io::Result<Self> {
         let copies = Self::open(file, flush)?;
-        drop(copies.open_file()?);
-        if let Some(bytes) = read_if_there(&copies.file)? {
+        let closed = |error| {
+            let text = "Your saved data cannot be read or must not be changed";
+            explain(error, text, &copies.file)
+        };
+        drop(copies.open_file().map_err(closed)?);
+        if let Some(bytes) = read_if_there(&copies.file).map_err(closed)? {
             copies.entries_of(&bytes)?;
         }
         Ok(copies)
@@ -51,9 +55,14 @@ impl Copies {
 
     fn open(file: PathBuf, flush: Flush) -> io::Result<Self> {
         let folder = file.with_extension("copies");
-        make_private(&folder)?;
+        let unusable = |error| explain(error, "The folder for copies cannot be used", &folder);
+        make_private(&folder).map_err(unusable)?;
+        let only_one = lock(&folder.join("lock")).map_err(|error| match error.kind() {
+            ErrorKind::WouldBlock => error,
+            _ => unusable(error),
+        })?;
         Ok(Self {
-            _only_one: lock(&folder.join("lock"))?,
+            _only_one: only_one,
             file,
             folder,
             flush,
@@ -73,7 +82,10 @@ impl Copies {
     /// Without any entries when the bytes are not a JSON object. Then they are kept.
     fn entries_of(&self, bytes: &[u8]) -> io::Result<Entries> {
         serde_json::from_slice(bytes).or_else(|error| {
-            let kept = self.keep("damaged", bytes)?;
+            let kept = self.keep("damaged", bytes).map_err(|error| {
+                let text = "Your saved data is damaged, and a copy of it could not be stored";
+                explain(error, text, &self.file)
+            })?;
             eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
             Ok(Entries::new())
         })
@@ -125,6 +137,15 @@ impl Copies {
     }
 }
 
+/// In plain words, because a person gets to see it when the app does not start.
+fn explain(error: io::Error, text: &str, path: &Path) -> io::Error {
+    let path = path.display();
+    io::Error::new(
+        error.kind(),
+        format!("{text}. Nothing was changed. Look here: {path}\n\n({error})"),
+    )
+}
+
 fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink())
 }
@@ -156,16 +177,31 @@ fn lock(path: &Path) -> io::Result<File> {
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
+            Err(TryLockError::Error(error)) if has_no_locks(&error) => {
+                eprintln!("This drive has no locks. Do not open the app twice: {error}");
+                return Ok(file);
+            }
             Err(TryLockError::Error(error)) => return Err(error),
             Err(TryLockError::WouldBlock) if Instant::now() >= end => {
                 return Err(io::Error::new(
                     ErrorKind::WouldBlock,
-                    "Desktop Pet is already open",
+                    "Desktop Pet is already open.",
                 ))
             }
             Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(50)),
         }
     }
+}
+
+fn has_no_locks(error: &io::Error) -> bool {
+    #[cfg(unix)]
+    if [libc::ENOTSUP, libc::EOPNOTSUPP]
+        .map(Some)
+        .contains(&error.raw_os_error())
+    {
+        return true;
+    }
+    error.kind() == ErrorKind::Unsupported
 }
 
 /// Makes the folder if it is not there, and closes it to everybody else before
@@ -371,14 +407,21 @@ mod tests {
             };
             let checked = Copies::check_with(folder.file(), Box::new(flush));
             let names = log.lock().unwrap().clone();
-            (checked.is_ok(), names)
+            (checked.err().map(|error| error.to_string()), names)
         };
         for failing in 1..=3 {
-            assert!(!check(failing).0);
+            let error = check(failing).0.unwrap();
+            assert!(
+                error.contains("a copy of it could not be stored"),
+                "{error}"
+            );
             assert_eq!(folder.copy_names(), NONE);
         }
-        let (checked, names) = check(0);
-        assert!(checked && names[0].starts_with("damaged-"), "{names:?}");
+        let (error, names) = check(0);
+        assert!(
+            error.is_none() && names[0].starts_with("damaged-"),
+            "{names:?}"
+        );
         assert_eq!(names[1..], [outer.as_str(), "store.copies"]);
     }
 
@@ -395,6 +438,8 @@ mod tests {
         fs::set_permissions(folder.file(), rights).unwrap();
         let error = folder.check().err().unwrap();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        let path = folder.file().display().to_string();
+        assert!(error.to_string().contains(&path), "{error}");
         assert_eq!(folder.copy_names(), NONE);
     }
 
@@ -411,6 +456,18 @@ mod tests {
         });
         folder.check().unwrap();
         ending.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_drive_without_locks_does_without_one() {
+        for code in [libc::ENOTSUP, libc::EOPNOTSUPP] {
+            assert!(has_no_locks(&io::Error::from_raw_os_error(code)));
+        }
+        assert!(has_no_locks(&ErrorKind::Unsupported.into()));
+        for code in [libc::EIO, libc::EACCES] {
+            assert!(!has_no_locks(&io::Error::from_raw_os_error(code)));
+        }
     }
 
     #[cfg(unix)]

@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Only one copy of the app can be open at a time. A second one waits two seconds and then ends.
-- The app does not start when its saved data cannot be read or must not be written.
+- The app no longer replaces saved data that it is not allowed to read. It does not start then. On a Mac, an alert says why.
 
 ### Fixed
 

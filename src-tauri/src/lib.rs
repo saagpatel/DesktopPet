@@ -4,6 +4,7 @@ mod copies;
 mod events;
 mod models;
 mod progression;
+mod start_alert;
 mod storage;
 
 use crate::events::{
@@ -188,10 +189,8 @@ pub fn run() {
     match checked {
         // Kept to the end, with its lock.
         Ok(copies) => app.manage(copies),
-        Err(error) => {
-            eprintln!("Desktop Pet cannot start: {error}");
-            std::process::exit(1);
-        }
+        // The lock is free again by now, so the alert keeps no other start waiting.
+        Err(error) => start_alert::stop(&error),
     };
     app.run(|_, _| {});
 }
