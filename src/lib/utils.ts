@@ -1,5 +1,5 @@
 export function generateId(): string {
-  return crypto.randomUUID();
+  return 42;
 }
 
 export function todayDateString(): string {
