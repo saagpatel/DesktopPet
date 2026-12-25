@@ -6,29 +6,31 @@ import {
 } from "../../lib/events";
 import { repairPetWindowPosition } from "../../lib/petWindow";
 import { invokeMaybe, startDraggingSafe } from "../../lib/tauri";
+import { useCalm } from "../../hooks/useCalm";
 import { defaultPet } from "../../hooks/usePet";
 import { useSaved } from "../../hooks/useSaved";
 import { useSettle } from "../../hooks/useSettle";
+import { knownAccessories } from "../../pets/accessoryBehavior";
 import { composePetBehavior } from "../../pets/behaviorComposer";
+import { calmMood, type CalmMood } from "../../pets/calmPoses";
 import { getSpeciesPackById } from "../../pets/species";
 import type { PetState, Settings } from "../../store/types";
 import { PetCharacter } from "./PetCharacter";
 
+const CALM_PAT_MS = 1200;
+
 const startSettings: Pick<
   Settings,
-  "animationBudget" | "focusModeEnabled" | "quietModeEnabled"
+  "alwaysCalm" | "animationBudget" | "focusModeEnabled" | "quietModeEnabled"
 > = {
+  // Still until the saved settings are read: who chose calm sees no hop at the start.
+  alwaysCalm: true,
   animationBudget: "medium",
   focusModeEnabled: false,
   quietModeEnabled: true,
 };
 
 export function PetOverlay() {
-  const [pet, readPet] = useSaved(
-    "get_pet_state",
-    EVENT_PET_STATE_CHANGED,
-    defaultPet,
-  );
   const [settings] = useSaved(
     "get_settings",
     EVENT_SETTINGS_CHANGED,
@@ -42,6 +44,38 @@ export function PetOverlay() {
     null,
   );
   const lastInteractionAtRef = useRef(0);
+  // Its own flag, not a stronger focus mode: focus turns every mood into idle,
+  // and a still pet needs its mood to say anything at all.
+  const calm = useCalm(settings.alwaysCalm);
+
+  const showPat = useCallback(() => {
+    setAnimOverride("clicked");
+    if (clickTimeoutRef.current) {
+      clearTimeout(clickTimeoutRef.current);
+    }
+    // Moving, it wiggles. Still, only its eyes answer, so it gets longer to be seen.
+    clickTimeoutRef.current = setTimeout(
+      () => setAnimOverride(null),
+      calm ? CALM_PAT_MS : 400,
+    );
+  }, [calm]);
+
+  const shownPoseRef = useRef("");
+  const [pet, readPet] = useSaved(
+    "get_pet_state",
+    EVENT_PET_STATE_CHANGED,
+    defaultPet,
+    ({ animationState, poseId }) => {
+      // The smile for a pat from the panel. The same pose can be told twice.
+      if (animationState === "clicked" && poseId !== shownPoseRef.current) {
+        showPat();
+      }
+      shownPoseRef.current = poseId;
+    },
+  );
+  useEffect(() => {
+    shownPoseRef.current = pet.poseId;
+  }, [pet.poseId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,9 +121,15 @@ export function PetOverlay() {
   useSettle(pet, readPet);
 
   const species = getSpeciesPackById(pet.speciesId);
+  const accessories = knownAccessories(pet.accessories);
+  const moodRef = useRef<CalmMood>("idle");
+  const mood = calmMood(pet.animationState, moodRef.current);
+  useEffect(() => {
+    moodRef.current = mood;
+  }, [mood]);
   const composedBehavior = composePetBehavior({
     species,
-    accessories: pet.accessories,
+    accessories,
     lastInteraction: pet.lastInteraction,
     animationState: animOverride ?? pet.animationState,
     animationBudget: settings.animationBudget,
@@ -98,11 +138,7 @@ export function PetOverlay() {
   });
 
   const handleClick = useCallback(() => {
-    setAnimOverride("clicked");
-    if (clickTimeoutRef.current) {
-      clearTimeout(clickTimeoutRef.current);
-    }
-    clickTimeoutRef.current = setTimeout(() => setAnimOverride(null), 400);
+    showPat();
     const now = Date.now();
     if (
       now - lastInteractionAtRef.current <
@@ -114,7 +150,7 @@ export function PetOverlay() {
     void invokeMaybe<PetState>("pet_interact", { action: "pet" }).then(
       (saved) => saved && readPet(),
     );
-  }, [readPet, composedBehavior.interactionCooldownMs]);
+  }, [showPat, readPet, composedBehavior.interactionCooldownMs]);
 
   const handleDrag = useCallback(() => {
     startDraggingSafe();
@@ -150,15 +186,17 @@ export function PetOverlay() {
       onMouseDown={handleDrag}
     >
       <div
-        className={`${animClass} ${budgetClass} ${skinClass} ${composedBehavior.speciesIntensityClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
+        className={`${calm ? "" : `${animClass} ${budgetClass} ${composedBehavior.speciesIntensityClass}`} ${skinClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
       >
-        <div className={composedBehavior.postureClass}>
-          <div className={composedBehavior.accessoryClasses}>
+        <div className={calm ? "" : composedBehavior.postureClass}>
+          <div className={calm ? "" : composedBehavior.accessoryClasses}>
             <PetCharacter
               stage={pet.currentStage}
-              accessories={pet.accessories}
+              accessories={accessories}
               speciesId={pet.speciesId}
               speciesMotionClass={composedBehavior.speciesMotionClass}
+              calmMood={calm ? mood : undefined}
+              patted={animOverride === "clicked"}
             />
           </div>
         </div>

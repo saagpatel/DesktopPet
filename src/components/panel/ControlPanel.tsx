@@ -300,6 +300,9 @@ export function ControlPanel() {
             onSetFocusModeEnabled={(enabled) =>
               void updateSettings({ focusModeEnabled: enabled })
             }
+            onSetAlwaysCalm={(enabled) =>
+              void updateSettings({ alwaysCalm: enabled })
+            }
             onSetAnimationBudget={(budget) =>
               void updateSettings({ animationBudget: budget })
             }

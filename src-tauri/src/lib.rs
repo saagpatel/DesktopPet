@@ -44,6 +44,7 @@ pub fn run() {
             commands::timer_runtime::get_timer_runtime,
             commands::timer_runtime::save_timer_runtime,
             commands::timer_runtime::clear_timer_runtime,
+            commands::power::is_on_battery,
             commands::progress::get_user_progress,
             commands::progress::get_daily_summaries,
             commands::customization::get_customization_loadouts,

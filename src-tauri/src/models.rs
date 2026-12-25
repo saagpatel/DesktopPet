@@ -159,6 +159,7 @@ pub struct Settings {
     pub sound_volume: f32,
     pub quiet_mode_enabled: bool,
     pub focus_mode_enabled: bool,
+    pub always_calm: bool,
     pub animation_budget: String,
     pub enabled_seasonal_packs: Vec<String>,
     pub validated_species_packs: Vec<String>,
@@ -179,6 +180,7 @@ impl Default for Settings {
             sound_volume: 0.7,
             quiet_mode_enabled: true,
             focus_mode_enabled: false,
+            always_calm: false,
             animation_budget: "medium".to_string(),
             enabled_seasonal_packs: vec![],
             validated_species_packs: vec!["penguin".to_string()],
@@ -209,6 +211,7 @@ pub struct SettingsPatch {
     pub sound_volume: Option<f32>,
     pub quiet_mode_enabled: Option<bool>,
     pub focus_mode_enabled: Option<bool>,
+    pub always_calm: Option<bool>,
     pub animation_budget: Option<String>,
     pub enabled_seasonal_packs: Option<Vec<String>>,
     pub validated_species_packs: Option<Vec<String>>,
@@ -248,6 +251,9 @@ impl SettingsPatch {
         }
         if let Some(focus_mode_enabled) = self.focus_mode_enabled {
             settings.focus_mode_enabled = focus_mode_enabled;
+        }
+        if let Some(always_calm) = self.always_calm {
+            settings.always_calm = always_calm;
         }
         if let Some(animation_budget) = self.animation_budget {
             settings.animation_budget = animation_budget;
@@ -841,6 +847,7 @@ mod tests {
             sound_volume: 0.4,
             quiet_mode_enabled: false,
             focus_mode_enabled: true,
+            always_calm: true,
             animation_budget: "low".to_string(),
             enabled_seasonal_packs: vec!["spring-blossom".to_string()],
             validated_species_packs: vec!["penguin".to_string(), "cat".to_string()],
@@ -862,6 +869,7 @@ mod tests {
         assert!((restored.sound_volume - 0.4).abs() < f32::EPSILON);
         assert!(!restored.quiet_mode_enabled);
         assert!(restored.focus_mode_enabled);
+        assert!(restored.always_calm);
         assert_eq!(restored.animation_budget, "low");
         assert_eq!(
             restored.enabled_seasonal_packs,
@@ -914,6 +922,7 @@ mod tests {
             sound_volume: Some(2.0),
             quiet_mode_enabled: Some(false),
             focus_mode_enabled: Some(true),
+            always_calm: Some(true),
             animation_budget: Some("low".to_string()),
             enabled_seasonal_packs: Some(vec!["spring-bloom".to_string()]),
             validated_species_packs: Some(vec!["penguin".to_string(), "cat".to_string()]),
@@ -935,6 +944,7 @@ mod tests {
         assert!((settings.sound_volume - 1.0).abs() < f32::EPSILON);
         assert!(!settings.quiet_mode_enabled);
         assert!(settings.focus_mode_enabled);
+        assert!(settings.always_calm);
         assert_eq!(settings.animation_budget, "low");
         assert_eq!(settings.enabled_seasonal_packs, vec!["spring-bloom"]);
         assert_eq!(settings.validated_species_packs, vec!["penguin", "cat"]);
