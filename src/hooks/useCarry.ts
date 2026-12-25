@@ -20,6 +20,9 @@ interface Point {
 interface Carried {
   /** True from the press on, false when it ends, whatever became of it. */
   onHold: (held: boolean) => void;
+  /** The press became a drag. */
+  onLift: (at: Point) => void;
+  onMove: (at: Point) => void;
   /** A press that never became a drag, or one without a pointer. */
   onPat: () => void;
 }
@@ -39,10 +42,10 @@ interface Press {
  * Drags the pet's window along with the pointer. macOS can drag a window by
  * itself, but then never says when it was let go, and a pet has to land.
  */
-export function useCarry({ onHold, onPat }: Carried) {
-  const callbacks = useRef({ onHold, onPat });
+export function useCarry({ onHold, onLift, onMove, onPat }: Carried) {
+  const callbacks = useRef({ onHold, onLift, onMove, onPat });
   useEffect(() => {
-    callbacks.current = { onHold, onPat };
+    callbacks.current = { onHold, onLift, onMove, onPat };
   });
   const press = useRef<Press | null>(null);
   const dragged = useRef(false);
@@ -133,15 +136,15 @@ export function useCarry({ onHold, onPat }: Carried) {
         // The release never arrived, for example over another app's window.
         // Another button may be down.
         if ((event.buttons & 1) === 0) return end(event);
-        const moved = {
-          x: event.screenX - current.from.x,
-          y: event.screenY - current.from.y,
-        };
+        const at = { x: event.screenX, y: event.screenY };
+        const moved = { x: at.x - current.from.x, y: at.y - current.from.y };
         if (!current.moved) {
           if (Math.hypot(moved.x, moved.y) < LIFT_AFTER) return;
           dragged.current = true;
+          callbacks.current.onLift(at);
         }
         current.moved = moved;
+        callbacks.current.onMove(at);
         place(current);
       },
       onPointerUp: end,
