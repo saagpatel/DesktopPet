@@ -4,8 +4,9 @@ import type { PetState } from "../store/types";
 
 /** How long a meal, a nap or a pat shows before the pet is itself again. */
 export const MOMENT_MS = 6_000;
-/** After a request that failed, for example because the store was not readable. */
+/** After a request that failed. The wait doubles each time, up to the longest. */
 const RETRY_MS = 5_000;
+const LONGEST_RETRY_MS = 60_000;
 
 /**
  * Ends a passing pose. Care actions set one and nothing takes it back, so after
@@ -22,11 +23,13 @@ export function useSettle(
 ): void {
   useEffect(() => {
     let over = false;
+    let wait = RETRY_MS;
     const settle = async () => {
       const answer = await invokeMaybe<PetState>("settle_pet", { poseId });
       if (over) return;
-      if (answer) onSettled();
-      else timer = setTimeout(settle, RETRY_MS);
+      if (answer) return onSettled();
+      timer = setTimeout(settle, wait);
+      wait = Math.min(wait * 2, LONGEST_RETRY_MS);
     };
     let timer = setTimeout(settle, MOMENT_MS);
     return () => {
