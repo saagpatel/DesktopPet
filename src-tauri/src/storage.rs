@@ -1,18 +1,61 @@
 use std::{io, path::PathBuf};
 
-use serde_json::json;
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
 use crate::{
     copies,
     models::{
-        AchievementState, CoinBalance, PetState, Settings, TimerRuntimeState,
+        AchievementState, CoinBalance, CustomizationLoadout, DailyGoal, DailySummary, PetEvent,
+        PetQuest, PetState, PomodoroSession, Settings, Task, TimerRuntimeState, UserProgress,
         CURRENT_SCHEMA_VERSION,
     },
     store::Store,
 };
 
 const UNREADABLE: &str = "The version of your saved data cannot be read. Nothing was changed.";
+
+type Fits = fn(&Value) -> bool;
+
+fn fits<T: DeserializeOwned>(value: &Value) -> bool {
+    T::deserialize(value).is_ok()
+}
+
+/// The entries a person would miss. What the app only notes for the choice of the next
+/// quest is not here: it starts over when it cannot be read.
+pub const ENTRIES: &[(&str, Fits)] = &[
+    ("pet", fits::<PetState>),
+    ("coins", fits::<CoinBalance>),
+    ("tasks", fits::<Vec<Task>>),
+    ("goals", fits::<Vec<DailyGoal>>),
+    ("sessions", fits::<Vec<PomodoroSession>>),
+    ("settings", fits::<Settings>),
+    ("timer_runtime", fits::<TimerRuntimeState>),
+    ("user_progress", fits::<UserProgress>),
+    ("daily_summaries", fits::<Vec<DailySummary>>),
+    ("customization_loadouts", fits::<Vec<CustomizationLoadout>>),
+    ("pet_events", fits::<Vec<PetEvent>>),
+    ("pet_active_quest", fits::<Option<PetQuest>>),
+    ("achievement_state", fits::<AchievementState>),
+    ("break_events", fits::<Vec<String>>),
+];
+
+/// What a finished task, goal or session adds to.
+pub const REWARD_ENTRIES: &[&str] = &["goals", "break_events", "user_progress", "daily_summaries"];
+
+/// What a finished session adds to besides, with the quest it may complete.
+pub const QUEST_ENTRIES: &[&str] = &["coins", "pet", "pet_active_quest", "pet_events"];
+
+/// For a change to several entries: an error before the first one is written.
+pub fn require_readable(store: &Store, keys: &[&str]) -> Result<(), String> {
+    for (key, fits) in ENTRIES.iter().filter(|(key, _)| keys.contains(key)) {
+        if store.get(key).is_some_and(|value| !fits(&value)) {
+            return Err(format!("Stored {key} data is malformed"));
+        }
+    }
+    Ok(())
+}
 
 /// Reads what is saved and brings it up to date. From then on the commands find it.
 pub fn open<R: Runtime>(app: &AppHandle<R>, file: PathBuf) -> io::Result<()> {

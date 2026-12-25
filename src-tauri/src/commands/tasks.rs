@@ -1,6 +1,6 @@
-use crate::storage::StoreExt;
+use crate::storage::{require_readable, StoreExt, REWARD_ENTRIES};
+use crate::AppHandle;
 use serde_json::json;
-use tauri::AppHandle;
 
 use crate::models::Task;
 
@@ -22,10 +22,7 @@ fn normalize_task_title(title: String) -> Result<String, String> {
 
 fn load_tasks(app: &AppHandle) -> Result<Vec<Task>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    Ok(store
-        .get("tasks")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default())
+    Ok(store.read("tasks")?.unwrap_or_default())
 }
 
 fn save_tasks(app: &AppHandle, tasks: &[Task]) -> Result<(), String> {
@@ -82,6 +79,10 @@ pub fn toggle_task(
         .find(|t| t.id == task_id)
         .map(toggle_completion)
         .unwrap_or(false);
+    if should_reward {
+        let store = app.store("store.json").map_err(|e| e.to_string())?;
+        require_readable(&store, REWARD_ENTRIES)?;
+    }
     save_tasks(&app, &tasks)?;
 
     // If task was just completed, increment goal

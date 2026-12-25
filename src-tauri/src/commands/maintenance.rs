@@ -1,7 +1,8 @@
+use crate::AppHandle;
 use crate::{storage::StoreExt, store::Store};
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::{
     events::{
@@ -60,6 +61,13 @@ fn decode_store_value<T: DeserializeOwned + Default>(
         .unwrap_or_else(|| Ok(T::default()))
 }
 
+/// For what the app only notes for the next quest. A backup goes without it.
+fn value_or_default<T: DeserializeOwned + Default>(value: Option<serde_json::Value>) -> T {
+    value
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
 fn load_snapshot(app: &AppHandle) -> Result<AppSnapshot, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
     snapshot_from_store(|key| store.get(key))
@@ -99,19 +107,10 @@ fn snapshot_from_store(
         pet_active_quest: decode_store_value(get("pet_active_quest"), "pet_active_quest")?,
         focus_guardrail_events: vec![],
         achievement_state: decode_store_value(get("achievement_state"), "achievement_state")?,
-        quest_recent_focus: decode_store_value(
-            get("pet_recent_focus_progress"),
-            "pet_recent_focus_progress",
-        )?,
-        quest_recent_care: decode_store_value(
-            get("pet_recent_care_progress"),
-            "pet_recent_care_progress",
-        )?,
-        quest_last_kind: decode_store_value(get("pet_last_quest_kind"), "pet_last_quest_kind")?,
-        quest_last_roll_at: decode_store_value(
-            get("pet_last_quest_roll_at"),
-            "pet_last_quest_roll_at",
-        )?,
+        quest_recent_focus: value_or_default(get("pet_recent_focus_progress")),
+        quest_recent_care: value_or_default(get("pet_recent_care_progress")),
+        quest_last_kind: value_or_default(get("pet_last_quest_kind")),
+        quest_last_roll_at: value_or_default(get("pet_last_quest_roll_at")),
         break_events: decode_store_value(get("break_events"), "break_events")?,
     })
 }
@@ -265,8 +264,8 @@ pub fn get_app_diagnostics(app: AppHandle) -> Result<AppDiagnostics, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        replace_or_restore, sanitize_snapshot, snapshot_from_store, validate_snapshot, Entries,
-        Entry,
+        replace_or_restore, sanitize_snapshot, snapshot_entries, snapshot_from_store,
+        validate_snapshot, Entries, Entry,
     };
     use crate::models::{AchievementState, AppSnapshot, Task, CURRENT_SCHEMA_VERSION};
     use std::cell::{Cell, RefCell};
@@ -401,6 +400,22 @@ mod tests {
             serde_json::to_value(loaded).unwrap(),
             serde_json::to_value(sanitize_snapshot(snapshot)).unwrap()
         );
+    }
+
+    /// A new entry has to be added to the ones that are checked.
+    #[test]
+    fn every_saved_entry_is_checked() {
+        let saved = snapshot_entries(AppSnapshot::default());
+        let mut saved: Vec<_> = saved.iter().map(|(key, _)| key.as_str()).collect();
+        saved.retain(|key| !["schema_version", "focus_guardrail_events"].contains(key));
+        saved.retain(|key| !key.starts_with("pet_last_") && !key.starts_with("pet_recent_"));
+        let mut checked: Vec<_> = crate::storage::ENTRIES
+            .iter()
+            .map(|(key, _)| *key)
+            .collect();
+        saved.sort_unstable();
+        checked.sort_unstable();
+        assert_eq!(checked, saved);
     }
 
     const OLD_BACKUP: &str = include_str!("../../tests/fixtures/backup-v5-with-guard.json");

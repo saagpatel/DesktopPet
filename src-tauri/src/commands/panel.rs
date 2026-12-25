@@ -1,4 +1,5 @@
-use tauri::{AppHandle, Manager, RunEvent, Runtime, Window, WindowEvent};
+use crate::AppHandle;
+use tauri::{Manager, RunEvent, Runtime, Window, WindowEvent};
 
 const PANEL: &str = "panel";
 

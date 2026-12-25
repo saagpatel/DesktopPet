@@ -1,10 +1,11 @@
 use crate::storage::StoreExt;
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::{
     events::{EVENT_PET_STATE_CHANGED, EVENT_SETTINGS_CHANGED},
-    models::{CustomizationLoadout, PetState, Settings},
+    models::{CustomizationLoadout, PetState},
 };
 
 const ALLOWED_THEMES: &[&str] = &["sunrise", "dusk", "mint", "mono"];
@@ -90,25 +91,16 @@ fn upsert_loadout(
     loadouts
 }
 
-fn load_settings(app: &AppHandle) -> Result<Settings, String> {
-    crate::commands::settings::get_settings(app.clone())
-}
-
 fn load_pet(app: &AppHandle) -> Result<PetState, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    Ok(store
-        .get("pet")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default())
+    Ok(store.read("pet")?.unwrap_or_default())
 }
 
 #[tauri::command]
 pub fn get_customization_loadouts(app: AppHandle) -> Result<Vec<CustomizationLoadout>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut loadouts: Vec<CustomizationLoadout> = store
-        .get("customization_loadouts")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut loadouts: Vec<CustomizationLoadout> =
+        store.read("customization_loadouts")?.unwrap_or_default();
     loadouts.sort_by_key(|a| a.name.to_lowercase());
     Ok(loadouts)
 }
@@ -122,16 +114,11 @@ pub fn save_customization_loadout(
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
     let store = app.store("store.json").map_err(|e| e.to_string())?;
     let loadout = sanitize_loadout(loadout)?;
-    let loadouts: Vec<CustomizationLoadout> = store
-        .get("customization_loadouts")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let loadouts: Vec<CustomizationLoadout> =
+        store.read("customization_loadouts")?.unwrap_or_default();
     let loadouts = upsert_loadout(loadouts, loadout);
     store.set("customization_loadouts", json!(loadouts));
-    let mut sorted: Vec<CustomizationLoadout> = store
-        .get("customization_loadouts")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut sorted = loadouts;
     sorted.sort_by(|a: &CustomizationLoadout, b: &CustomizationLoadout| {
         a.name.to_lowercase().cmp(&b.name.to_lowercase())
     });
@@ -146,10 +133,8 @@ pub fn apply_customization_loadout(
 ) -> Result<CustomizationLoadout, String> {
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let loadouts: Vec<CustomizationLoadout> = store
-        .get("customization_loadouts")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let loadouts: Vec<CustomizationLoadout> =
+        store.read("customization_loadouts")?.unwrap_or_default();
 
     let loadout = loadouts
         .into_iter()
@@ -157,13 +142,13 @@ pub fn apply_customization_loadout(
         .ok_or_else(|| "Loadout not found".to_string())?;
     let loadout = sanitize_loadout(loadout)?;
 
-    let mut settings = load_settings(&app)?;
+    let mut pet = load_pet(&app)?;
+    let mut settings = crate::commands::settings::load_settings(&app)?;
     settings.ui_theme = loadout.ui_theme.clone();
     settings.pet_skin = loadout.pet_skin.clone();
     settings.pet_scene = loadout.pet_scene.clone();
     store.set("settings", json!(settings));
 
-    let mut pet = load_pet(&app)?;
     pet.skin = loadout.pet_skin.clone();
     pet.scene = loadout.pet_scene.clone();
     pet.accessories =

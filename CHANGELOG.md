@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On macOS 14 and later the timer is no longer paused some minutes after the panel is hidden or minimised.
 - Saving no longer writes into the only copy of the data. A full disk or a crash in the middle leaves the last saved version whole.
 - Damaged data is kept as `store.damaged-…json` before the app starts fresh. Before, it was replaced by default values and lost.
+- One saved entry that cannot be read, such as the pet, is no longer replaced by default values. What needs it changes nothing until you import a backup or reset the app. The timer runs in any case, and resetting it repairs a damaged timer entry.
 - Two quick clicks on two different toasts both count. Before, the second could undo the first.
 
 ## [1.0.0] - 2026-03-22

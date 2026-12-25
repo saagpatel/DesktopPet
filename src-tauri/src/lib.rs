@@ -19,12 +19,19 @@ use tauri::{
     Emitter, Manager,
 };
 
+/// What the app runs on. The tests of the commands have one without windows.
+#[cfg(not(test))]
+type Runtime = tauri::Wry;
+#[cfg(test)]
+type Runtime = tauri::test::MockRuntime;
+pub type AppHandle<R = Runtime> = tauri::AppHandle<R>;
+
 /// Guards multi-step read-modify-write operations on the store.
 pub struct StoreLock(pub Mutex<()>);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let app = tauri::Builder::<Runtime>::new()
         .manage(StoreLock(Mutex::new(())))
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![

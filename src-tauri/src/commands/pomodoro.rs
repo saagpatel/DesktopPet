@@ -1,7 +1,8 @@
-use crate::storage::StoreExt;
+use crate::storage::{require_readable, StoreExt, QUEST_ENTRIES, REWARD_ENTRIES};
+use crate::AppHandle;
 use chrono::Timelike;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::events::{EVENT_COINS_CHANGED, EVENT_PET_STATE_CHANGED};
 use crate::models::{CoinBalance, PetState, PomodoroSession, UserProgress};
@@ -62,20 +63,18 @@ pub fn start_pomodoro(
         break_duration,
     };
 
-    let mut sessions: Vec<PomodoroSession> = store
-        .get("sessions")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
-    sessions.push(session.clone());
-    store.set("sessions", json!(sessions));
-
-    let mut pet: PetState = store
-        .get("pet")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
-    pet.strike("working");
-    store.set("pet", json!(pet));
-    let _ = app.emit(EVENT_PET_STATE_CHANGED, &pet);
+    // The timer runs without these two. One that cannot be read is left as it is.
+    if let Ok(sessions) = store.read::<Vec<PomodoroSession>>("sessions") {
+        let mut sessions = sessions.unwrap_or_default();
+        sessions.push(session.clone());
+        store.set("sessions", json!(sessions));
+    }
+    if let Ok(pet) = store.read::<PetState>("pet") {
+        let mut pet = pet.unwrap_or_default();
+        pet.strike("working");
+        store.set("pet", json!(pet));
+        let _ = app.emit(EVENT_PET_STATE_CHANGED, &pet);
+    }
 
     Ok(session)
 }
@@ -90,41 +89,31 @@ pub async fn complete_pomodoro(
     let store = app.store("store.json").map_err(|e| e.to_string())?;
 
     // Mark session complete
-    let mut sessions: Vec<PomodoroSession> = store
-        .get("sessions")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut sessions: Vec<PomodoroSession> = store.read("sessions")?.unwrap_or_default();
     let session = sessions
         .iter_mut()
         .find(|s| s.id == session_id)
         .ok_or_else(|| "Session not found".to_string())?;
     if session.completed_at.is_some() {
         return store
-            .get("pet")
-            .ok_or_else(|| "Completed session exists but pet state is missing".to_string())
-            .and_then(|value| {
-                serde_json::from_value(value)
-                    .map_err(|error| format!("Stored pet data is malformed: {error}"))
-            });
+            .read("pet")?
+            .ok_or_else(|| "Completed session exists but pet state is missing".to_string());
     }
+    // Part of a reward would be worse than none.
+    require_readable(&store, REWARD_ENTRIES)?;
+    require_readable(&store, QUEST_ENTRIES)?;
     session.completed_at = Some(chrono::Utc::now().to_rfc3339());
     let completed_work_duration = session.work_duration;
     store.set("sessions", json!(sessions));
 
     // Award coins
-    let mut coins: CoinBalance = store
-        .get("coins")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut coins: CoinBalance = store.read("coins")?.unwrap_or_default();
     coins.total = coins.total.saturating_add(COINS_PER_POMODORO);
     store.set("coins", json!(coins));
     let _ = app.emit(EVENT_COINS_CHANGED, &coins);
 
     // Update pet: increment pomodoros, check evolution
-    let mut pet: PetState = store
-        .get("pet")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut pet: PetState = store.read("pet")?.unwrap_or_default();
     pet.total_pomodoros = pet.total_pomodoros.saturating_add(1);
     pet.energy = pet.energy.saturating_sub(3);
     pet.hunger = pet.hunger.saturating_add(4).min(100);
@@ -138,10 +127,7 @@ pub async fn complete_pomodoro(
         pet.strike("evolving");
     }
 
-    let progress: UserProgress = store
-        .get("user_progress")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let progress: UserProgress = store.read("user_progress")?.unwrap_or_default();
     let focus_bias = progress
         .total_focus_minutes
         .saturating_add(completed_work_duration / 60);

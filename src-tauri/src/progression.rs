@@ -1,6 +1,7 @@
 use crate::storage::StoreExt;
+use crate::AppHandle;
 use serde_json::json;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 use crate::{
     events::{EVENT_ANALYTICS_CHANGED, EVENT_PROFILE_CHANGED},
@@ -52,10 +53,7 @@ where
     F: FnOnce(&mut UserProgress),
 {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut progress: UserProgress = store
-        .get("user_progress")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut progress: UserProgress = store.read("user_progress")?.unwrap_or_default();
 
     update_streak(&mut progress, &today());
     mutator(&mut progress);
@@ -71,10 +69,7 @@ where
     F: FnOnce(&mut DailySummary),
 {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut summaries: Vec<DailySummary> = store
-        .get("daily_summaries")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut summaries: Vec<DailySummary> = store.read("daily_summaries")?.unwrap_or_default();
 
     let date = today();
     let idx = summaries
@@ -104,10 +99,7 @@ where
 
 pub fn get_user_progress(app: &AppHandle) -> Result<UserProgress, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut progress: UserProgress = store
-        .get("user_progress")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut progress: UserProgress = store.read("user_progress")?.unwrap_or_default();
 
     update_streak(&mut progress, &today());
     progress.level = xp_to_level(progress.xp_total);
@@ -117,10 +109,7 @@ pub fn get_user_progress(app: &AppHandle) -> Result<UserProgress, String> {
 
 pub fn get_daily_summaries(app: &AppHandle, days: u32) -> Result<Vec<DailySummary>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let mut summaries: Vec<DailySummary> = store
-        .get("daily_summaries")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
+    let mut summaries: Vec<DailySummary> = store.read("daily_summaries")?.unwrap_or_default();
     summaries.sort_by(|a, b| b.date.cmp(&a.date));
     summaries.truncate(days as usize);
     Ok(summaries)
