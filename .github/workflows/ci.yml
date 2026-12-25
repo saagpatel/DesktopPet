@@ -62,7 +62,7 @@ jobs:
         with:
           workspaces: src-tauri
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
 
       - name: Run Rust checks
         run: make check-rust
@@ -98,7 +98,7 @@ jobs:
         with:
           workspaces: src-tauri
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
 
       - name: Install dependencies
         run: npm ci
