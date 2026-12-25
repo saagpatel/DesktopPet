@@ -11,7 +11,10 @@ fn default_quest_kind() -> String {
 #[serde(rename_all = "camelCase")]
 pub struct PetState {
     pub current_stage: u32,
+    /// Change it with `strike`, so that `pose_id` changes too.
     pub animation_state: String,
+    /// Names this one pose: a second meal looks the same and has another id.
+    pub pose_id: String,
     pub accessories: Vec<String>,
     #[serde(default)]
     pub owned_accessories: Vec<String>,
@@ -36,6 +39,7 @@ impl Default for PetState {
         Self {
             current_stage: 0,
             animation_state: "idle".to_string(),
+            pose_id: String::new(),
             accessories: vec![],
             owned_accessories: vec![],
             total_pomodoros: 0,
@@ -53,6 +57,13 @@ impl Default for PetState {
             last_interaction: None,
             last_care_update_at: chrono::Utc::now().to_rfc3339(),
         }
+    }
+}
+
+impl PetState {
+    pub fn strike(&mut self, pose: &str) {
+        self.animation_state = pose.to_string();
+        self.pose_id = uuid::Uuid::new_v4().to_string();
     }
 }
 
@@ -550,6 +561,7 @@ mod tests {
         let p = PetState {
             current_stage: 1,
             animation_state: "working".to_string(),
+            pose_id: "a".to_string(),
             accessories: vec!["party_hat".to_string(), "bow_tie".to_string()],
             owned_accessories: vec!["party_hat".to_string(), "bow_tie".to_string()],
             total_pomodoros: 7,
@@ -579,6 +591,7 @@ mod tests {
         let original = PetState {
             current_stage: 2,
             animation_state: "celebrating".to_string(),
+            pose_id: "b".to_string(),
             accessories: vec!["sunglasses".to_string()],
             owned_accessories: vec!["sunglasses".to_string()],
             total_pomodoros: 20,
@@ -600,6 +613,7 @@ mod tests {
         let restored: PetState = serde_json::from_str(&json_str).unwrap();
         assert_eq!(restored.current_stage, 2);
         assert_eq!(restored.animation_state, "celebrating");
+        assert_eq!(restored.pose_id, "b");
         assert_eq!(restored.accessories, vec!["sunglasses"]);
         assert_eq!(restored.total_pomodoros, 20);
         assert_eq!(restored.scene, "space");

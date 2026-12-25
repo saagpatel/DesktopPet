@@ -50,10 +50,12 @@ export const CALM_POSES: Record<CalmMood, CalmPose> = {
   },
 };
 
-/** The mood to hold: the pet's own, or the one before it was patted. */
-export function calmMood(
-  state: AnimationState,
-  before: CalmMood = "idle",
-): CalmMood {
-  return state === "clicked" ? before : state;
+const isMood = (state: string): state is CalmMood =>
+  Object.keys(CALM_POSES).includes(state);
+
+/** The mood to hold: the pet's own, or the one before it was patted. A backup or
+ * a saved file can hold any word, and one without a pose is a pet at rest. */
+export function calmMood(state: string, before: CalmMood = "idle"): CalmMood {
+  if (state === "clicked") return before;
+  return isMood(state) ? state : "idle";
 }

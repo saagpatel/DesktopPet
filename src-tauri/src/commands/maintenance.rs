@@ -198,7 +198,10 @@ fn emit_snapshot_refresh_events(app: &AppHandle, snapshot: &AppSnapshot) {
     let _ = app.emit(EVENT_PET_STATE_CHANGED, &snapshot.pet);
     let _ = app.emit(EVENT_COINS_CHANGED, &snapshot.coins);
     let _ = app.emit(EVENT_GOALS_CHANGED, &snapshot.goals);
-    let _ = app.emit(EVENT_SETTINGS_CHANGED, &snapshot.settings);
+    // As `get_settings` answers: a backup can hold any word.
+    let mut settings = snapshot.settings.clone();
+    crate::commands::settings::sanitize_settings(&mut settings);
+    let _ = app.emit(EVENT_SETTINGS_CHANGED, &settings);
     let _ = app.emit(EVENT_TIMER_RUNTIME_CHANGED, &snapshot.timer_runtime);
     let _ = app.emit(EVENT_PROFILE_CHANGED, &snapshot.progress);
     let _ = app.emit(EVENT_ANALYTICS_CHANGED, &snapshot.summaries);
@@ -411,9 +414,6 @@ mod tests {
         "/focusGuardrailEvents/0",
     ];
 
-    /// Settings that are newer than the old backup, and the value they start with.
-    const ADDED: &[(&str, bool)] = &[("alwaysCalm", false)];
-
     fn as_written_today(mut value: serde_json::Value) -> serde_json::Value {
         for pointer in DROPPED {
             let (parent, key) = pointer.rsplit_once('/').unwrap();
@@ -424,11 +424,15 @@ mod tests {
             };
             assert!(gone.is_some(), "the fixture has no {pointer}");
         }
-        for (key, start) in ADDED {
-            let before = value["settings"]
+        // What is newer than the old backup, and the value it starts with.
+        for (part, key, start) in [
+            ("settings", "alwaysCalm", serde_json::json!(false)),
+            ("pet", "poseId", serde_json::json!("")),
+        ] {
+            let before = value[part]
                 .as_object_mut()
                 .unwrap()
-                .insert((*key).to_string(), serde_json::json!(start));
+                .insert(key.to_string(), start);
             assert!(before.is_none(), "the fixture already has {key}");
         }
         value
