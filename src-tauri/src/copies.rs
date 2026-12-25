@@ -33,24 +33,29 @@ pub struct Copies {
 }
 
 impl Copies {
-    /// Everything that has to be right before the app may write into `file`. It has
-    /// to be readable and writable, and what is not a JSON object is copied first.
-    /// After an error the file is as it was.
-    pub fn check(file: PathBuf) -> io::Result<Self> {
+    /// Everything that has to be right before the app may write into `file`, and what
+    /// is in it. It has to be readable and writable, and what is not a JSON object is
+    /// copied first. A file that is not there is made. After an error nothing changed.
+    pub fn check(file: PathBuf) -> io::Result<(Self, Entries)> {
         Self::check_with(file, Box::new(|_, file| flush(file)))
     }
 
-    fn check_with(file: PathBuf, flush: Flush) -> io::Result<Self> {
+    fn check_with(file: PathBuf, flush: Flush) -> io::Result<(Self, Entries)> {
         let copies = Self::open(file, flush)?;
         let closed = |error| {
             let text = "Your saved data cannot be read or must not be changed";
             explain(error, text, &copies.file)
         };
-        drop(copies.open_file().map_err(closed)?);
-        if let Some(bytes) = read_if_there(&copies.file).map_err(closed)? {
-            copies.entries_of(&bytes)?;
-        }
-        Ok(copies)
+        let entries = if copies.open_file().map_err(closed)?.is_some() {
+            copies.entries_of(&fs::read(&copies.file).map_err(closed)?)?
+        } else {
+            // Not over a file that got the name in the meantime.
+            copies
+                .create_with(&copies.file, b"{}")
+                .map_err(|error| explain(error, "Your data cannot be stored", &copies.file))?;
+            Entries::new()
+        };
+        Ok((copies, entries))
     }
 
     fn open(file: PathBuf, flush: Flush) -> io::Result<Self> {
@@ -148,13 +153,6 @@ fn explain(error: io::Error, text: &str, path: &Path) -> io::Error {
 
 fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink())
-}
-
-fn read_if_there(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        read => read.map(Some),
-    }
 }
 
 /// Makes a file that was not there before, for the owner only.
@@ -306,11 +304,11 @@ fn or_plain_flush(full: io::Result<()>, _file: &File) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     /// A folder of its own for one test, removed at the end.
-    struct Folder(PathBuf);
+    pub struct Folder(PathBuf);
 
     impl Folder {
         fn new() -> Self {
@@ -320,13 +318,13 @@ mod tests {
         }
 
         /// With these bytes in the file.
-        fn with(bytes: &[u8]) -> Self {
+        pub fn with(bytes: &[u8]) -> Self {
             let folder = Self::new();
             fs::write(folder.file(), bytes).unwrap();
             folder
         }
 
-        fn file(&self) -> PathBuf {
+        pub fn file(&self) -> PathBuf {
             self.0.join("store.json")
         }
 
@@ -335,7 +333,7 @@ mod tests {
         }
 
         fn check(&self) -> io::Result<Copies> {
-            Copies::check(self.file())
+            Copies::check(self.file()).map(|(copies, _)| copies)
         }
 
         /// What is in the folder with the copies, apart from the lock.
@@ -379,13 +377,41 @@ mod tests {
     #[test]
     fn good_data_and_no_data_need_no_copy() {
         let folder = Folder::with(b"{\"coins\": 5}");
-        folder.check().unwrap();
+        let (_copies, entries) = Copies::check(folder.file()).unwrap();
+        assert_eq!(entries["coins"], 5);
         assert_eq!(folder.copy_names(), NONE);
 
         let folder = Folder::new();
         let file = folder.0.join("not there yet/store.json");
-        Copies::check(file.clone()).unwrap();
-        assert!(!file.exists() && file.with_extension("copies").is_dir());
+        let (_copies, entries) = Copies::check(file.clone()).unwrap();
+        assert!(entries.is_empty());
+        assert_eq!(fs::read(&file).unwrap(), b"{}");
+    }
+
+    /// The folder of the copies is there, but nothing new can be made beside it.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_made_stops_the_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = Folder::new();
+        fs::create_dir(folder.copies()).unwrap();
+        let rights = |mode| fs::set_permissions(&folder.0, fs::Permissions::from_mode(mode));
+        rights(0o555).unwrap();
+        let checked = folder.check();
+        rights(0o755).unwrap();
+        let error = checked.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("cannot be stored"), "{error}");
+        assert!(!folder.file().exists());
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_one_that_is_there() {
+        let folder = Folder::with(b"{\"coins\": 5}");
+        let copies = folder.check().unwrap();
+        let error = copies.create_with(&folder.file(), b"{}").unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(folder.file()).unwrap(), b"{\"coins\": 5}");
     }
 
     /// The copy, its name and the name of its folder are on the disk, or the start
@@ -409,7 +435,13 @@ mod tests {
             let names = log.lock().unwrap().clone();
             (checked.err().map(|error| error.to_string()), names)
         };
-        for failing in 1..=3 {
+        // Folders are flushed on Unix only.
+        let folders = if cfg!(unix) {
+            vec![outer.as_str(), "store.copies"]
+        } else {
+            vec![]
+        };
+        for failing in 1..=1 + folders.len() {
             let error = check(failing).0.unwrap();
             assert!(
                 error.contains("a copy of it could not be stored"),
@@ -422,7 +454,7 @@ mod tests {
             error.is_none() && names[0].starts_with("damaged-"),
             "{names:?}"
         );
-        assert_eq!(names[1..], [outer.as_str(), "store.copies"]);
+        assert_eq!(names[1..], folders);
     }
 
     #[test]

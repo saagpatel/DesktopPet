@@ -71,8 +71,6 @@ pub fn run() {
             commands::tray::set_tray_badge,
         ])
         .setup(|app| {
-            storage::ensure_schema_version(app.handle()).map_err(std::io::Error::other)?;
-
             // Build system tray
             let show_pet = MenuItem::with_id(app, "show_pet", "Show Pet", true, None::<&str>)?;
             let show_panel =
@@ -178,19 +176,22 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    // Before `run`, which makes the windows and opens the store. The store plugin
-    // takes data that it cannot read for no data, and the app then saves default
-    // values over it.
-    let checked = app
+    // Before `run`, which makes the windows. The store plugin takes data that it
+    // cannot read for no data, so it gets what was read and checked here.
+    let ready = app
         .path()
         .app_data_dir()
         .map_err(std::io::Error::other)
-        .and_then(|folder| copies::Copies::check(folder.join("store.json")));
-    match checked {
-        // Kept to the end, with its lock.
-        Ok(copies) => app.manage(copies),
-        // The lock is free again by now, so the alert keeps no other start waiting.
-        Err(error) => start_alert::stop(&error),
-    };
+        .and_then(|folder| copies::Copies::check(folder.join("store.json")))
+        .and_then(|(copies, entries)| {
+            // Kept to the end, with its lock.
+            app.manage(copies);
+            storage::open_store(app.handle(), "store.json", entries)
+                .and_then(|store| storage::ensure_schema_version(&store))
+                .map_err(std::io::Error::other)
+        });
+    if let Err(error) = ready {
+        start_alert::stop(&error);
+    }
     app.run(|_, _| {});
 }

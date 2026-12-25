@@ -10,7 +10,6 @@
     "core:window:allow-set-position",
     "core:window:allow-show",
     "core:window:allow-start-dragging",
-    "clipboard-manager:allow-write-text",
-    "store:default"
+    "clipboard-manager:allow-write-text"
   ]
 }
