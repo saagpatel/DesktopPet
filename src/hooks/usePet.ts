@@ -88,6 +88,7 @@ export function usePet() {
 
   return {
     pet,
+    refresh,
     species,
     stageName,
     progressToNext,
