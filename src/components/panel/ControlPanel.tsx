@@ -58,6 +58,7 @@ export function ControlPanel() {
     progressToNext,
     stageProgress,
     stageSpan,
+    refresh: refreshPet,
     setCustomization,
     setSpecies,
     interact,
@@ -262,7 +263,9 @@ export function ControlPanel() {
               void saveLoadout(loadout);
             }}
             onApplyLoadout={(name) => {
-              void applyLoadout(name);
+              void applyLoadout(name).then(
+                (applied) => applied && refreshPet(),
+              );
             }}
           />
         )}

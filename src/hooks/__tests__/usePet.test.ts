@@ -96,6 +96,7 @@ describe("usePet", () => {
     const result = await show();
     app.saved = pet({ affection: 90 });
     act(() => app.tell());
+    await answers[2]();
     await answers[1]();
     await answers[0]();
     expect(result.current.pet.affection).toBe(90);
@@ -110,6 +111,25 @@ describe("usePet", () => {
     act(() => app.tell());
     await answers[1]();
     await answers[0]();
+    expect(result.current.pet.skin).toBe("pixel");
+  });
+
+  it("keeps a good read when a newer one fails, and tries that once more", async () => {
+    const result = await show();
+    const answers = slowReads();
+    app.saved = pet({ skin: "neon" });
+    act(() => app.tell());
+    vi.mocked(invokeOr).mockClear();
+    vi.mocked(invokeOr).mockImplementation((async () => null) as never);
+    await act(async () => app.tell());
+    expect(invokeOr).toHaveBeenCalledTimes(2);
+    await answers[0]();
+    expect(result.current.pet.skin).toBe("neon");
+
+    app.saved = pet({ skin: "pixel" });
+    vi.mocked(invokeOr).mockImplementation((async () => app.saved) as never);
+    vi.mocked(invokeOr).mockResolvedValueOnce(null);
+    await act(async () => app.tell());
     expect(result.current.pet.skin).toBe("pixel");
   });
 
