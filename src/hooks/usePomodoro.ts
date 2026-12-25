@@ -10,11 +10,13 @@ import {
 import { removeLocalStorage, writeLocalStorage } from "../lib/safeStorage";
 import { invokeMaybe, invokeQuiet, listenSafe } from "../lib/tauri";
 import type { TimerPreset } from "../lib/constants";
-import type { Settings, TimerRuntimeState } from "../store/types";
+import type {
+  NotificationEvent,
+  Settings,
+  TimerRuntimeState,
+} from "../store/types";
 
 type TimerPhase = "idle" | "work" | "break" | "celebrating";
-type NotificationEvent =
-  "session_start" | "break_start" | "session_complete" | "timer_idle";
 
 interface PomodoroState {
   phase: TimerPhase;

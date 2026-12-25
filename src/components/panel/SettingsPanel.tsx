@@ -3,7 +3,18 @@ import { copyTextWithFallback } from "../../lib/clipboard";
 import { TIMER_PRESETS } from "../../lib/constants";
 import { readLocalStorage } from "../../lib/safeStorage";
 import type { TimerPreset } from "../../lib/constants";
-import type { AppDiagnostics, Settings } from "../../store/types";
+import type {
+  AppDiagnostics,
+  NotificationEvent,
+  Settings,
+} from "../../store/types";
+
+const TOAST_EVENTS: { id: NotificationEvent; label: string }[] = [
+  { id: "session_start", label: "A session starts" },
+  { id: "break_start", label: "A break starts" },
+  { id: "session_complete", label: "A session is complete" },
+  { id: "timer_idle", label: "The timer stops" },
+];
 
 export interface SettingsPanelProps {
   preset: TimerPreset;
@@ -218,29 +229,38 @@ export function SettingsPanel({
             onChange={(event) => onSetTrayBadgeEnabled(event.target.checked)}
           />
         </label>
-        <label
-          className="text-xs flex flex-col gap-1"
-          style={{ color: "var(--muted-color)" }}
+        <fieldset
+          className="flex flex-col gap-1"
+          disabled={
+            !settings.notificationsEnabled ||
+            !settings.toastNotificationsEnabled
+          }
         >
-          Toast whitelist (comma-separated event ids)
-          <input
-            className="px-2 py-1 border rounded-md text-sm"
-            style={{
-              borderColor: "var(--border-color)",
-              backgroundColor: "var(--card-bg)",
-              color: "var(--text-color)",
-            }}
-            value={settings.notificationWhitelist.join(", ")}
-            onChange={(event) =>
-              onSetNotificationWhitelist(
-                event.target.value
-                  .split(",")
-                  .map((item) => item.trim().toLowerCase())
-                  .filter(Boolean),
-              )
-            }
-          />
-        </label>
+          <legend className="text-xs" style={{ color: "var(--muted-color)" }}>
+            Show a toast when
+          </legend>
+          {TOAST_EVENTS.map(({ id, label }) => (
+            <label
+              key={id}
+              className="flex items-center justify-between gap-3 text-sm"
+            >
+              <span style={{ color: "var(--text-color)" }}>{label}</span>
+              <input
+                type="checkbox"
+                checked={settings.notificationWhitelist.includes(id)}
+                onChange={(event) =>
+                  onSetNotificationWhitelist(
+                    TOAST_EVENTS.map((one) => one.id).filter((one) =>
+                      one === id
+                        ? event.target.checked
+                        : settings.notificationWhitelist.includes(one),
+                    ),
+                  )
+                }
+              />
+            </label>
+          ))}
+        </fieldset>
         <label className="flex items-center justify-between gap-3 text-sm">
           <span style={{ color: "var(--text-color)" }}>Sound cues</span>
           <input
