@@ -11,6 +11,7 @@ import { useCarry } from "../../hooks/useCarry";
 import { defaultPet } from "../../hooks/usePet";
 import { useSaved } from "../../hooks/useSaved";
 import { useSettle } from "../../hooks/useSettle";
+import { useSwing } from "../../hooks/useSwing";
 import { knownAccessories } from "../../pets/accessoryBehavior";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { calmMood, type CalmMood } from "../../pets/calmPoses";
@@ -156,11 +157,17 @@ export function PetOverlay() {
     );
   }, [showPat, readPet, composedBehavior.interactionCooldownMs]);
 
+  // Lifting always works; the swing is for moods that allow movement.
+  const swing = useSwing(!calm && !settings.focusModeEnabled);
   const carry = useCarry({
     onHold: (held) => {
       heldRef.current = held;
-      if (!held) repairSoon();
+      if (held) return;
+      swing.release();
+      repairSoon();
     },
+    onLift: ({ x, y }) => swing.grab(x, y),
+    onMove: ({ x, y }) => swing.carry(x, y),
     onPat: handleClick,
   });
 
@@ -193,7 +200,7 @@ export function PetOverlay() {
       {...carry}
     >
       <div
-        className={`${calm ? "" : `${animClass} ${budgetClass} ${composedBehavior.speciesIntensityClass}`} ${skinClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
+        className={`pet-mover ${calm ? "" : `${animClass} ${budgetClass} ${composedBehavior.speciesIntensityClass}`} ${skinClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
       >
         <div className={calm ? "" : composedBehavior.postureClass}>
           <div className={calm ? "" : composedBehavior.accessoryClasses}>
@@ -203,6 +210,7 @@ export function PetOverlay() {
               speciesId={pet.speciesId}
               speciesMotionClass={composedBehavior.speciesMotionClass}
               calmMood={calm ? mood : undefined}
+              swingRef={swing.ref}
               patted={animOverride === "clicked"}
             />
           </div>

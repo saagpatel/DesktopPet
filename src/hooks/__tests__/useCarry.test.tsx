@@ -23,6 +23,8 @@ vi.mock("@tauri-apps/api/window", () => ({
 describe("useCarry", () => {
   const seen = {
     onHold: vi.fn(),
+    onLift: vi.fn(),
+    onMove: vi.fn(),
     onPat: vi.fn(),
   };
 
@@ -117,6 +119,7 @@ describe("useCarry", () => {
     await send("pointerUp", 502, 501);
     await send("click", 502, 501);
     expect(holds()).toEqual([true, false]);
+    expect(seen.onLift).not.toHaveBeenCalled();
     expect(setPosition).not.toHaveBeenCalled();
     expect(seen.onPat).toHaveBeenCalledTimes(1);
   });
@@ -130,6 +133,8 @@ describe("useCarry", () => {
     await send("lostPointerCapture");
     await send("click", 560, 520);
     expect(holds()).toEqual([true, false]);
+    expect(seen.onLift).toHaveBeenCalledExactlyOnceWith({ x: 530, y: 480 });
+    expect(seen.onMove).toHaveBeenLastCalledWith({ x: 560, y: 520 });
     expect(seen.onPat).not.toHaveBeenCalled();
   });
 

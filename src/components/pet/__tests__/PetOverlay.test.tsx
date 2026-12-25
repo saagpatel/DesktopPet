@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPet } from "../../../hooks/usePet";
 import {
@@ -55,7 +55,11 @@ describe("PetOverlay", () => {
     vi.mocked(invokeMaybe).mockResolvedValue(null);
     starts({});
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    // Before the clock goes: a spy that stays would ask the old one for frames.
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   const show = async () => {
     const { container } = render(<PetOverlay />);
@@ -72,8 +76,10 @@ describe("PetOverlay", () => {
       says: () => container.querySelector("img")!.alt,
       pat: () => fireEvent.click(container.querySelector("img")!),
       html: () => container.innerHTML,
+      parts: () => container.querySelectorAll("[data-part]").length,
       worn: () =>
         [...container.querySelectorAll("span")].map((item) => item.textContent),
+      swinging: () => container.querySelector("[data-swinging]") !== null,
       hand: (kind: "pointerdown" | "pointermove" | "pointerup", at: number) =>
         act(async () => {
           fireEvent(
@@ -143,7 +149,62 @@ describe("PetOverlay", () => {
     expect(pet.says()).toBe("Penguin stage 1, working");
   });
 
-  it("comes back from the edge when a press follows a lost release", async () => {
+  it("swings while it is carried and comes to rest after", async () => {
+    const pet = await show();
+    await pet.hand("pointerdown", 0);
+    for (const at of [20, 60, 120]) {
+      await pet.hand("pointermove", at);
+      await pass(32);
+    }
+    expect(pet.swinging()).toBe(true);
+    await pet.hand("pointerup", 120);
+    await pass(10_000);
+    expect(pet.swinging()).toBe(false);
+  });
+
+  it("asks for no frames at rest, before and after it is carried", async () => {
+    const frames = vi.spyOn(globalThis, "requestAnimationFrame");
+    const pet = await show();
+    await pass(5_000);
+    expect(frames).not.toHaveBeenCalled();
+
+    await pet.hand("pointerdown", 0);
+    await pet.hand("pointermove", 60);
+    await pass(500);
+    expect(frames.mock.calls.length).toBeGreaterThan(20);
+
+    await pet.hand("pointerup", 60);
+    await pass(5_000);
+    frames.mockClear();
+    await pass(60_000);
+    expect(frames).not.toHaveBeenCalled();
+  });
+
+  it("asks for no frames in a still hand, also when its release is lost", async () => {
+    const frames = vi.spyOn(globalThis, "requestAnimationFrame");
+    const pet = await show();
+    await pet.hand("pointerdown", 0);
+    await pet.hand("pointermove", 60);
+    await pass(10_000);
+    frames.mockClear();
+    await pass(600_000);
+    expect(frames).not.toHaveBeenCalled();
+    // The same place again, as browsers send it by themselves.
+    await pet.hand("pointermove", 60);
+    await pass(1_000);
+    expect(frames).not.toHaveBeenCalled();
+    // It still hangs, and follows the hand again.
+    expect(pet.swinging()).toBe(true);
+    await pet.hand("pointermove", 120);
+    await pass(500);
+    expect(frames.mock.calls.length).toBeGreaterThan(20);
+    await pet.hand("pointerup", 120);
+    await pass(10_000);
+    expect(pet.swinging()).toBe(false);
+  });
+
+  it("comes to rest and back from the edge when a press follows a lost release", async () => {
+    const frames = vi.spyOn(globalThis, "requestAnimationFrame");
     const pet = await show();
     await pet.hand("pointerdown", 0);
     await pet.hand("pointermove", 60);
@@ -154,6 +215,28 @@ describe("PetOverlay", () => {
     await pet.hand("pointerup", 60);
     await pass(1_000);
     expect(repairPetWindowPosition).toHaveBeenCalled();
+    frames.mockClear();
+    await pass(5_000);
+    expect(frames).not.toHaveBeenCalled();
+  });
+
+  it("draws the grown penguin with wings and feet of their own, unless calm", async () => {
+    const grown = { speciesId: "penguin", currentStage: 2 };
+    starts(grown);
+    expect((await show()).parts()).toBe(3);
+    cleanup();
+    starts(grown, { alwaysCalm: true });
+    expect((await show()).parts()).toBe(0);
+  });
+
+  it("can be carried when calm, without swinging", async () => {
+    starts({}, { alwaysCalm: true });
+    const pet = await show();
+    await pet.hand("pointerdown", 0);
+    await pet.hand("pointermove", 60);
+    await pass(32);
+    expect(pet.swinging()).toBe(false);
+    expect(pet.still()).not.toBeNull();
   });
 
   it("is brought back from the edge when let go, not in the hand", async () => {
