@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Damaged data is kept in the folder `store.copies` before the app starts fresh. Before, it was replaced by default values and lost.
+- Damaged data is kept as `store.damaged-…json` before the app starts fresh. Before, it was replaced by default values and lost.
 - Two quick clicks on two different toasts both count. Before, the second could undo the first.
 
 ## [1.0.0] - 2026-03-22

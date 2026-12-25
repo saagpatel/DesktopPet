@@ -70,7 +70,6 @@ fn migrate_store<R: Runtime>(store: &Store<R>, mut version: u32) -> Result<u32, 
 
 /// Saves only what it has changed, so an ordinary start writes nothing.
 pub fn ensure_schema_version<R: Runtime>(store: &Store<R>) -> Result<u32, String> {
-    let before = store.entries();
     let existing = match store.get("schema_version") {
         Some(value) => Some(value.as_u64().ok_or_else(|| UNREADABLE.to_string())?),
         None => None,
@@ -78,27 +77,23 @@ pub fn ensure_schema_version<R: Runtime>(store: &Store<R>) -> Result<u32, String
     let not_saved = |error| format!("Your data could not be saved. Is the disk full? ({error})");
     let current = migrate_store(store, normalized_schema(existing)?)?;
 
-    if existing.is_none() {
-        store.set("schema_version", json!(CURRENT_SCHEMA_VERSION));
-        store.save().map_err(not_saved)?;
+    let mut changed = existing != Some(u64::from(current));
+    if changed {
+        store.set("schema_version", json!(current));
     }
-    if store.get("settings").is_none() {
-        store.set("settings", json!(Settings::default()));
+    for (key, value) in [
+        ("settings", json!(Settings::default())),
+        ("timer_runtime", json!(TimerRuntimeState::default())),
+        ("pet", json!(PetState::default())),
+        ("coins", json!(CoinBalance::default())),
+        ("achievement_state", json!(AchievementState::default())),
+    ] {
+        if !store.has(key) {
+            store.set(key, value);
+            changed = true;
+        }
     }
-    if store.get("timer_runtime").is_none() {
-        store.set("timer_runtime", json!(TimerRuntimeState::default()));
-    }
-    if store.get("pet").is_none() {
-        store.set("pet", json!(PetState::default()));
-    }
-    if store.get("coins").is_none() {
-        store.set("coins", json!(CoinBalance::default()));
-    }
-    if store.get("achievement_state").is_none() {
-        store.set("achievement_state", json!(AchievementState::default()));
-    }
-
-    if store.entries() != before {
+    if changed {
         store.save().map_err(not_saved)?;
     }
 
