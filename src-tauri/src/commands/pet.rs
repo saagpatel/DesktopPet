@@ -12,14 +12,6 @@ const QUEST_LAST_KIND_KEY: &str = "pet_last_quest_kind";
 const QUEST_LAST_ROLL_KEY: &str = "pet_last_quest_roll_at";
 const QUEST_RECENT_FOCUS_KEY: &str = "pet_recent_focus_progress";
 const QUEST_RECENT_CARE_KEY: &str = "pet_recent_care_progress";
-const ALLOWED_ANIMATIONS: &[&str] = &[
-    "idle",
-    "working",
-    "break",
-    "celebrating",
-    "evolving",
-    "clicked",
-];
 const ALLOWED_SKINS: &[&str] = &["classic", "neon", "pixel", "plush"];
 const ALLOWED_SCENES: &[&str] = &["meadow", "forest", "space", "cozy_room"];
 
@@ -524,21 +516,6 @@ pub fn get_pet_state(
     Ok(pet)
 }
 
-#[tauri::command]
-pub fn set_pet_animation(
-    app: AppHandle,
-    store_lock: tauri::State<'_, crate::StoreLock>,
-    animation: String,
-) -> Result<PetState, String> {
-    let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
-    let animation = validate_variant(animation, ALLOWED_ANIMATIONS, "animation state")?;
-    let mut pet = load_pet(&app)?;
-    pet.strike(&animation);
-    save_pet(&app, &pet)?;
-    let _ = app.emit(EVENT_PET_STATE_CHANGED, &pet);
-    Ok(pet)
-}
-
 /// What the pet does for as long as the timer is in a phase. A finished session
 /// has none: the timer itself goes on to the break.
 fn lasting_pose(phase: &str) -> Option<&'static str> {
@@ -552,10 +529,27 @@ fn lasting_pose(phase: &str) -> Option<&'static str> {
 
 /// Ends the pose with this id, and no other: whatever the pet did since then stays.
 fn settle(pet: &mut PetState, pose_id: &str, phase: &str) {
+    if pet.pose_id == pose_id {
+        pet.pose_is_new = false;
+        follow(pet, phase);
+    }
+}
+
+/// Does what the timer is doing, unless a care action is still to be seen.
+fn follow(pet: &mut PetState, phase: &str) {
     match lasting_pose(phase) {
-        Some(pose) if pet.pose_id == pose_id && pet.animation_state != pose => pet.strike(pose),
+        Some(pose) if !pet.pose_is_new && pet.animation_state != pose => pet.strike(pose),
         _ => {}
     }
+}
+
+/// Called with the store lock held, in the step that saves the timer's new phase.
+pub(crate) fn follow_timer(app: &AppHandle, phase: &str) -> Result<(), String> {
+    let mut pet = load_pet(app)?;
+    follow(&mut pet, phase);
+    save_pet(app, &pet)?;
+    let _ = app.emit(EVENT_PET_STATE_CHANGED, &pet);
+    Ok(())
 }
 
 /// The pet window asks for this when a pose has been seen long enough. The pose
@@ -590,34 +584,34 @@ pub fn pet_interact(
         "pet" => {
             pet.affection = clamp_metric(pet.affection as i64 + 8);
             pet.energy = clamp_metric(pet.energy as i64 - 1);
-            pet.strike("clicked");
+            pet.strike_briefly("clicked");
         }
         "feed" => {
             pet.hunger = clamp_metric(pet.hunger as i64 - 25);
             pet.affection = clamp_metric(pet.affection as i64 + 4);
-            pet.strike("celebrating");
+            pet.strike_briefly("celebrating");
         }
         "play" => {
             pet.affection = clamp_metric(pet.affection as i64 + 10);
             pet.energy = clamp_metric(pet.energy as i64 - 8);
             pet.cleanliness = clamp_metric(pet.cleanliness as i64 - 4);
-            pet.strike("celebrating");
+            pet.strike_briefly("celebrating");
         }
         "nap" => {
             pet.energy = clamp_metric(pet.energy as i64 + 20);
             pet.hunger = clamp_metric(pet.hunger as i64 + 8);
-            pet.strike("break");
+            pet.strike_briefly("break");
         }
         "clean" => {
             pet.cleanliness = clamp_metric(pet.cleanliness as i64 + 22);
             pet.affection = clamp_metric(pet.affection as i64 + 3);
-            pet.strike("idle");
+            pet.strike_briefly("idle");
         }
         "train" => {
             pet.energy = clamp_metric(pet.energy as i64 - 12);
             pet.hunger = clamp_metric(pet.hunger as i64 + 12);
             pet.affection = clamp_metric(pet.affection as i64 + 6);
-            pet.strike("working");
+            pet.strike_briefly("working");
         }
         _ => return Err("Unknown pet interaction".to_string()),
     }
@@ -765,7 +759,7 @@ fn progress_active_quest(
     pet.affection = clamp_metric(pet.affection as i64 + 12);
     pet.energy = clamp_metric(pet.energy as i64 + 4);
     pet.mood = "proud".to_string();
-    pet.strike("celebrating");
+    pet.strike_briefly("celebrating");
     pet.last_interaction = Some("quest_complete".to_string());
     save_pet(app, &pet)?;
     let _ = app.emit(EVENT_PET_STATE_CHANGED, &pet);
@@ -889,10 +883,10 @@ pub fn roll_pet_event(
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_quest_progress, cooldown_remaining_secs, create_quest_for_pet,
+        apply_quest_progress, cooldown_remaining_secs, create_quest_for_pet, follow,
         normalize_evolution_thresholds, normalize_species_id, quest_reward_for_stage,
         quest_target_for_stage, select_quest_template_for_pet, settle, validate_variant,
-        QuestProgressKind, ALLOWED_ANIMATIONS,
+        QuestProgressKind, ALLOWED_SKINS,
     };
     use crate::models::{PetQuest, PetState};
 
@@ -913,9 +907,8 @@ mod tests {
 
     #[test]
     fn validate_variant_rejects_unknown() {
-        let err =
-            validate_variant("unknown".to_string(), ALLOWED_ANIMATIONS, "animation").unwrap_err();
-        assert!(err.contains("Invalid animation"));
+        let err = validate_variant("unknown".to_string(), ALLOWED_SKINS, "skin").unwrap_err();
+        assert!(err.contains("Invalid skin"));
     }
 
     fn pet_in(pose: &str) -> PetState {
@@ -961,6 +954,43 @@ mod tests {
         let id = pet.pose_id.clone();
         settle(&mut pet, &id, "celebrating");
         assert_eq!(pet.animation_state, "evolving");
+    }
+
+    #[test]
+    fn the_timer_waits_for_a_nap_and_the_nap_ends_in_the_new_phase() {
+        let mut pet = PetState::default();
+        pet.strike_briefly("break");
+        let nap = pet.pose_id.clone();
+        follow(&mut pet, "idle");
+        assert_eq!((&pet.animation_state[..], &pet.pose_id), ("break", &nap));
+        settle(&mut pet, &nap, "idle");
+        assert_eq!(pet.animation_state, "idle");
+    }
+
+    #[test]
+    fn the_timer_goes_on_after_a_pose_that_was_seen_long_enough() {
+        // The nap is over just before the break is, or while a session is celebrated.
+        for (seen_in, next, after) in [("break", "idle", "idle"), ("celebrating", "break", "break")]
+        {
+            let mut pet = PetState::default();
+            pet.strike_briefly(if next == "idle" {
+                "break"
+            } else {
+                "celebrating"
+            });
+            let id = pet.pose_id.clone();
+            settle(&mut pet, &id, seen_in);
+            assert_eq!(pet.pose_id, id);
+            follow(&mut pet, next);
+            assert_eq!(pet.animation_state, after);
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_break_ends_the_pose_of_the_break() {
+        let mut pet = pet_in("break");
+        follow(&mut pet, "idle");
+        assert_eq!(pet.animation_state, "idle");
     }
 
     #[test]

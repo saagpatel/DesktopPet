@@ -428,6 +428,7 @@ mod tests {
         for (part, key, start) in [
             ("settings", "alwaysCalm", serde_json::json!(false)),
             ("pet", "poseId", serde_json::json!("")),
+            ("pet", "poseIsNew", serde_json::json!(false)),
         ] {
             let before = value[part]
                 .as_object_mut()
