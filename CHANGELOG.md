@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Saving no longer writes into the only copy of the data. A full disk or a crash in the middle leaves the last saved version whole.
 - Damaged data is kept as `store.damaged-…json` before the app starts fresh. Before, it was replaced by default values and lost.
 - Two quick clicks on two different toasts both count. Before, the second could undo the first.
 

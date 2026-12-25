@@ -10,6 +10,8 @@ use std::{
 
 use serde_json::Value;
 
+use crate::store::create_private;
+
 const CANNOT_BE_READ: &str =
     "Your saved data cannot be read or must not be changed. It is as it was";
 
@@ -37,7 +39,7 @@ pub fn read(file: &Path) -> io::Result<Entries> {
             explain(error, text, file)
         })?;
         eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
-        make_empty(file).map_err(|error| {
+        create_private(file).map_err(|error| {
             let text = "Your saved data is damaged. It was kept, but the app cannot start fresh";
             explain(error, text, &kept)
         })?;
@@ -56,16 +58,6 @@ fn move_away(file: &Path) -> io::Result<PathBuf> {
     Ok(kept)
 }
 
-/// An empty file for the fresh start, for the owner only. The plugin would make one that
-/// others can read. What is there by now is never touched.
-fn make_empty(file: &Path) -> io::Result<()> {
-    let mut options = File::options();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(file).map(drop)
-}
-
 /// In plain words, because a person gets to see it when the app does not start.
 fn explain(error: io::Error, text: &str, path: &Path) -> io::Error {
     let path = path.display();
@@ -81,7 +73,7 @@ fn is_link(path: &Path) -> bool {
 
 /// The saved file, if it is there. A pipe or a device is refused, and opening one
 /// does not wait.
-fn open_store(path: &Path) -> io::Result<Option<File>> {
+pub fn open_store(path: &Path) -> io::Result<Option<File>> {
     let mut options = File::options();
     options.read(true).write(true);
     #[cfg(unix)]
@@ -121,6 +113,11 @@ pub mod tests {
 
         pub fn file(&self) -> PathBuf {
             self.0.join("store.json")
+        }
+
+        /// No new file can be made here from now on.
+        pub fn block_saving(&self) {
+            fs::create_dir(self.0.join(crate::store::UNFINISHED)).unwrap();
         }
 
         fn check(&self) -> io::Result<Entries> {
@@ -254,7 +251,7 @@ pub mod tests {
         assert!(!is_link(&folder.file()));
         // The fresh file is for the owner only, and one that is there is left alone.
         assert_eq!(fs::metadata(folder.file()).unwrap().mode() & 0o777, 0o600);
-        assert!(make_empty(&folder.kept()).is_err());
+        assert!(create_private(&folder.kept()).is_err());
     }
 
     #[cfg(unix)]
