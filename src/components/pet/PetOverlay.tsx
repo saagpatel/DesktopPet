@@ -12,6 +12,7 @@ import {
   startDraggingSafe,
 } from "../../lib/tauri";
 import { useCalm } from "../../hooks/useCalm";
+import { useSettle } from "../../hooks/useSettle";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { calmMood, type CalmMood } from "../../pets/calmPoses";
 import { getSpeciesPackById } from "../../pets/species";
@@ -189,6 +190,8 @@ export function PetOverlay() {
       }
     };
   }, []);
+
+  useSettle(pet);
 
   const species = getSpeciesPackById(pet.speciesId);
   // Its own flag, not a stronger focus mode: focus turns every mood into idle,
