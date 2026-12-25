@@ -37,6 +37,10 @@ pub fn read(file: &Path) -> io::Result<Entries> {
             explain(error, text, file)
         })?;
         eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
+        make_empty(file).map_err(|error| {
+            let text = "Your saved data is damaged. It was kept, but the app cannot start fresh";
+            explain(error, text, &kept)
+        })?;
         Ok(Entries::new())
     })
 }
@@ -50,6 +54,16 @@ fn move_away(file: &Path) -> io::Result<PathBuf> {
     let kept = file.with_file_name(format!("store.damaged-{time}-{id}.json"));
     fs::rename(file, &kept)?;
     Ok(kept)
+}
+
+/// An empty file for the fresh start, for the owner only. The plugin would make one that
+/// others can read. What is there by now is never touched.
+fn make_empty(file: &Path) -> io::Result<()> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file).map(drop)
 }
 
 /// In plain words, because a person gets to see it when the app does not start.
@@ -142,7 +156,7 @@ pub mod tests {
             let folder = Folder::with(bytes);
             folder.check().unwrap();
             assert_eq!(fs::read(folder.kept()).unwrap(), bytes);
-            assert!(!folder.file().exists());
+            assert_eq!(fs::read(folder.file()).unwrap(), b"");
             // The next start finds no data, and leaves what was kept alone.
             assert!(folder.check().unwrap().is_empty());
             assert_eq!(fs::read(folder.kept()).unwrap(), bytes);
@@ -238,6 +252,9 @@ pub mod tests {
         assert_eq!(fs::read_link(folder.kept()).unwrap(), elsewhere.file());
         assert_eq!(fs::read(elsewhere.file()).unwrap(), b"{");
         assert!(!is_link(&folder.file()));
+        // The fresh file is for the owner only, and one that is there is left alone.
+        assert_eq!(fs::metadata(folder.file()).unwrap().mode() & 0o777, 0o600);
+        assert!(make_empty(&folder.kept()).is_err());
     }
 
     #[cfg(unix)]
@@ -245,16 +262,19 @@ pub mod tests {
     fn what_cannot_be_moved_stops_the_start_and_stays() {
         use std::os::unix::fs::PermissionsExt;
         let folder = Folder::with(b"{");
+        fs::write(folder.0.join("other"), b"").unwrap();
         let rights =
             |mode| fs::set_permissions(&folder.0, fs::Permissions::from_mode(mode)).unwrap();
         rights(0o500);
+        // Root may do everything, and then there is nothing to see here.
+        let may_rename = fs::rename(folder.0.join("other"), folder.0.join("moved")).is_ok();
         let checked = folder.check();
         rights(0o700);
-        // Root may do everything, and then there is nothing to see here.
-        if let Err(error) = checked {
-            assert!(error.to_string().contains("could not be moved"), "{error}");
+        if !may_rename {
+            let error = checked.err().unwrap().to_string();
+            assert!(error.contains("could not be moved"), "{error}");
             assert_eq!(fs::read(folder.file()).unwrap(), b"{");
-            assert!(folder.moved().is_empty());
+            assert_eq!(folder.moved(), [folder.0.join("other")]);
         }
     }
 }
