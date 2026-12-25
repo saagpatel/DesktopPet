@@ -14,6 +14,7 @@ use crate::{
 fn sanitize_snapshot(mut snapshot: AppSnapshot) -> AppSnapshot {
     // Backups preserve domain values exactly; validation belongs at mutation boundaries.
     snapshot.schema_version = CURRENT_SCHEMA_VERSION;
+    snapshot.focus_guardrail_events.clear();
     snapshot
 }
 
@@ -96,10 +97,7 @@ fn snapshot_from_store(
         )?,
         pet_events: decode_store_value(get("pet_events"), "pet_events")?,
         pet_active_quest: decode_store_value(get("pet_active_quest"), "pet_active_quest")?,
-        focus_guardrail_events: decode_store_value(
-            get("focus_guardrail_events"),
-            "focus_guardrail_events",
-        )?,
+        focus_guardrail_events: vec![],
         achievement_state: decode_store_value(get("achievement_state"), "achievement_state")?,
         quest_recent_focus: decode_store_value(
             get("pet_recent_focus_progress"),
@@ -247,8 +245,6 @@ pub fn get_app_diagnostics(app: AppHandle) -> Result<AppDiagnostics, String> {
         tasks_count: u32::try_from(snapshot.tasks.len()).unwrap_or(u32::MAX),
         sessions_count: u32::try_from(snapshot.sessions.len()).unwrap_or(u32::MAX),
         summaries_count: u32::try_from(snapshot.summaries.len()).unwrap_or(u32::MAX),
-        guardrail_events_count: u32::try_from(snapshot.focus_guardrail_events.len())
-            .unwrap_or(u32::MAX),
         has_active_quest: snapshot.pet_active_quest.is_some(),
     })
 }
@@ -336,16 +332,32 @@ mod tests {
     const OLD_STORE: &str = include_str!("../../tests/fixtures/store-v5-with-guard.json");
 
     /// What this version does not write back from an old backup, as JSON
-    /// pointers. Everything else has to survive exactly.
-    const DROPPED: &[&str] = &[];
+    /// pointers: the detectors that were removed. Everything else, coins,
+    /// streaks and outfits included, has to survive exactly.
+    const DROPPED: &[&str] = &[
+        "/settings/contextAwareChillEnabled",
+        "/settings/chillOnFullscreen",
+        "/settings/chillOnMeetings",
+        "/settings/chillOnHeavyTyping",
+        "/settings/meetingHosts",
+        "/settings/heavyTypingThresholdCpm",
+        "/settings/focusGuardrailsEnabled",
+        "/settings/focusGuardrailsWorkOnly",
+        "/settings/focusAllowlist",
+        "/settings/focusBlocklist",
+        "/summaries/0/guardrailsInterventions",
+        "/summaries/0/highNudges",
+        "/focusGuardrailEvents/0",
+    ];
 
     fn without_dropped(mut value: serde_json::Value) -> serde_json::Value {
         for pointer in DROPPED {
             let (parent, key) = pointer.rsplit_once('/').unwrap();
-            let gone = value
-                .pointer_mut(parent)
-                .and_then(|parent| parent.as_object_mut())
-                .and_then(|parent| parent.remove(key));
+            let gone = match value.pointer_mut(parent) {
+                Some(serde_json::Value::Object(parent)) => parent.remove(key),
+                Some(serde_json::Value::Array(parent)) => parent.pop(),
+                _ => None,
+            };
             assert!(gone.is_some(), "the fixture has no {pointer}");
         }
         value
