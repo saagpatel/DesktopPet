@@ -8,6 +8,7 @@ import { repairPetWindowPosition } from "../../lib/petWindow";
 import { invokeMaybe, invokeOr, listenSafe } from "../../lib/tauri";
 import { useCalm } from "../../hooks/useCalm";
 import { useCarry } from "../../hooks/useCarry";
+import { useSettle } from "../../hooks/useSettle";
 import { useSwing } from "../../hooks/useSwing";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { calmMood, type CalmMood } from "../../pets/calmPoses";
@@ -187,6 +188,8 @@ export function PetOverlay() {
       }
     };
   }, [repairSoon]);
+
+  useSettle(pet);
 
   const species = getSpeciesPackById(pet.speciesId);
   // Its own flag, not a stronger focus mode: focus turns every mood into idle,

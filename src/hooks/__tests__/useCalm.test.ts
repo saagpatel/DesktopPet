@@ -13,9 +13,10 @@ describe("useCalm", () => {
     vi.useFakeTimers();
     reduced = false;
     vi.mocked(invokeMaybe).mockReset().mockResolvedValue(false);
-    vi.stubGlobal("matchMedia", () => ({
+    vi.stubGlobal("matchMedia", (text: string) => ({
+      // A browser answers "no" to a question it does not know.
       get matches() {
-        return reduced;
+        return reduced && text === "(prefers-reduced-motion: reduce)";
       },
       addEventListener: (_: string, listener: () => void) => {
         tell = listener;
@@ -54,7 +55,7 @@ describe("useCalm", () => {
     expect(result.current).toBe(false);
   });
 
-  it("notices the charger within a minute, and asks no more often", async () => {
+  it("notices an unplugged charger within a minute, and asks no more often", async () => {
     const { result, unmount } = renderHook(() => useCalm(false));
     await settle(0);
     vi.mocked(invokeMaybe).mockResolvedValue(true);
@@ -66,6 +67,16 @@ describe("useCalm", () => {
     unmount();
     await settle(300_000);
     expect(invokeMaybe).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves again within a minute of being plugged in", async () => {
+    vi.mocked(invokeMaybe).mockResolvedValue(true);
+    const { result } = renderHook(() => useCalm(false));
+    await settle(0);
+    expect(result.current).toBe(true);
+    vi.mocked(invokeMaybe).mockResolvedValue(false);
+    await settle(60_000);
+    expect(result.current).toBe(false);
   });
 
   it("does not ask about the battery while something else keeps it still", async () => {
