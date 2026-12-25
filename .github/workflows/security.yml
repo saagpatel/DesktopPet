@@ -42,8 +42,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The project's own ready-made build, checked against its published SHA-256. The scan still
+      # downloads today's advisories, so an older cargo-audit does not mean an older list.
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        env:
+          VERSION: 0.23.0
+          SHA256: b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
+        run: |
+          name="cargo-audit-x86_64-unknown-linux-gnu-v${VERSION}"
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+            --output "${RUNNER_TEMP}/cargo-audit.tgz" \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${VERSION}/${name}.tgz"
+          echo "${SHA256}  ${RUNNER_TEMP}/cargo-audit.tgz" | sha256sum --check --strict
+          tar -xzf "${RUNNER_TEMP}/cargo-audit.tgz" -C "${HOME}/.cargo/bin" --strip-components=1 "${name}/cargo-audit"
+          cargo audit --version
 
       - name: Run strict dependency security scans
         run: npm run security:scan
