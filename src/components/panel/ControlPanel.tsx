@@ -239,6 +239,7 @@ export function ControlPanel() {
           <ShopPanel
             available={available}
             ownedAccessories={pet.ownedAccessories ?? pet.accessories}
+            onBought={() => void refreshPet()}
           />
         )}
         {tab === "stats" && (

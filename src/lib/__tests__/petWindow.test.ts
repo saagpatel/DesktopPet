@@ -61,14 +61,17 @@ describe("petWindow repair", () => {
   );
 
   // 1440 by 900 points at twice the pixels, and 1920 by 1080 on its right.
-  const mac: Parameters<typeof screens> = [
+  const two: Parameters<typeof screens> = [
     [0, 2880, 1800, 2],
     [1440, 1920, 1080, 1],
   ];
 
-  it("finds a pet below the second screen of a Mac with another scale", async () => {
-    system("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
-    screens(...mac);
+  it.each([
+    ["a Mac", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"],
+    ["Linux", "Mozilla/5.0 (X11; Linux x86_64)"],
+  ])("finds a pet below a screen of another scale on %s", async (_, name) => {
+    system(name);
+    screens(...two);
     const { pet, setPosition } = petAt(1600, 1200);
     expect(await repairPetWindowPosition(pet)).toBe(true);
     const [to] = setPosition.mock.lastCall!;
@@ -78,7 +81,7 @@ describe("petWindow repair", () => {
 
   it("leaves a pet that is in sight on either screen of that Mac", async () => {
     system("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
-    screens(...mac);
+    screens(...two);
     for (const { pet, setPosition } of [
       petAt(2000, 600),
       petAt(2000, 1000, 2),
