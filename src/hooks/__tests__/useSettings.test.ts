@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
-import { invokeMaybe, invokeOr } from "../../lib/tauri";
+import { invokeMaybe, invokeOr, listenSafe } from "../../lib/tauri";
 import type { Settings } from "../../store/types";
 import { useSettings } from "../useSettings";
 
@@ -117,7 +117,8 @@ describe("useSettings", () => {
     ...start,
     ...changes,
   });
-  const loaded = () => waitFor(() => expect(invokeOr).toHaveBeenCalled());
+  // One read at once, and one when the panel hears of changes.
+  const loaded = () => waitFor(() => expect(invokeOr).toHaveBeenCalledTimes(2));
 
   /** Reads that are answered when the test says so, with what was saved when they
    * began. */
@@ -185,19 +186,80 @@ describe("useSettings", () => {
     await loaded();
     save({ uiTheme: "dusk" });
     act(() => app.tell());
+    await answers[2]();
     await answers[1]();
     await answers[0]();
     expect(result.current.settings.uiTheme).toBe("dusk");
   });
 
-  it("reads nothing into a panel that is gone", async () => {
-    const answers = slowReads();
-    const { result, unmount } = renderHook(() => useSettings());
-    await loaded();
+  it("loads the saved settings before it can hear of changes", async () => {
+    vi.mocked(listenSafe).mockReturnValueOnce(new Promise(() => {}));
     save({ uiTheme: "dusk" });
-    unmount();
+    const { result } = renderHook(() => useSettings());
+    await waitFor(() => expect(result.current.settings.uiTheme).toBe("dusk"));
+  });
+
+  it("shows a change that came before it could hear of changes", async () => {
+    let hear = (_stop: () => void) => {};
+    vi.mocked(listenSafe).mockReturnValueOnce(
+      new Promise((resolve) => (hear = resolve)),
+    );
+    const { result } = renderHook(() => useSettings());
+    await waitFor(() => expect(invokeOr).toHaveBeenCalled());
+    save({ uiTheme: "dusk" });
+    await act(async () => hear(() => {}));
+    expect(result.current.settings.uiTheme).toBe("dusk");
+  });
+
+  it("stops listening, also when the panel goes first", async () => {
+    let hear = (_stop: () => void) => {};
+    vi.mocked(listenSafe).mockReturnValueOnce(
+      new Promise((resolve) => (hear = resolve)),
+    );
+    const stop = vi.fn();
+    renderHook(() => useSettings()).unmount();
+    await act(async () => hear(stop));
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("shows each step while newer reads are on their way", async () => {
+    const { result } = renderHook(() => useSettings());
+    await loaded();
+    const answers = slowReads();
+    for (const soundVolume of [0.1, 0.2, 0.3]) {
+      save({ soundVolume });
+      act(() => app.tell());
+    }
     await answers[0]();
-    expect(result.current.settings.uiTheme).toBe("sunrise");
+    expect(result.current.settings.soundVolume).toBe(0.1);
+    await answers[1]();
+    expect(result.current.settings.soundVolume).toBe(0.2);
+  });
+
+  it("keeps a good read when a newer one fails", async () => {
+    const { result } = renderHook(() => useSettings());
+    await loaded();
+    const answers = slowReads();
+    save({ soundsEnabled: true });
+    act(() => app.tell());
+    vi.mocked(invokeOr).mockImplementation((async () => null) as never);
+    await act(async () => app.tell());
+    await answers[0]();
+    expect(result.current.settings.soundsEnabled).toBe(true);
+  });
+
+  it("tries a failed read once more, and then keeps what is shown", async () => {
+    const { result } = renderHook(() => useSettings());
+    await loaded();
+    save({ soundsEnabled: true });
+    vi.mocked(invokeOr).mockResolvedValueOnce(null);
+    await act(async () => app.tell());
+    expect(result.current.settings.soundsEnabled).toBe(true);
+
+    save({ soundsEnabled: false });
+    vi.mocked(invokeOr).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    await act(async () => app.tell());
+    expect(result.current.settings.soundsEnabled).toBe(true);
   });
 
   it("keeps what is shown when a change is refused", async () => {

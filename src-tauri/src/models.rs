@@ -859,12 +859,12 @@ mod tests {
             ("break_start", true),
             ("session_complete", false),
         ] {
-            let event = event.to_string();
-            SettingsPatch {
-                toast_choice: Some(ToastChoice { event, enabled }),
-                ..SettingsPatch::default()
-            }
-            .apply_to(&mut settings);
+            // As the window sends it.
+            let choice = serde_json::json!({ "event": event, "enabled": enabled });
+            let patch = serde_json::json!({ "toastChoice": choice });
+            serde_json::from_value::<SettingsPatch>(patch)
+                .unwrap()
+                .apply_to(&mut settings);
         }
         assert_eq!(
             settings.notification_whitelist,

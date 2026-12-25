@@ -24,24 +24,26 @@ const defaultSettings: Settings = {
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
 
-  // What is shown comes from reads of the saved settings, and only from the one that
-  // began last. Events and answers can be late or missing, so they only say when to
-  // read again.
-  const lastRead = useRef(0);
+  // What is shown comes only from reads of the saved settings, and a read never
+  // replaces one that began after it. Events and answers can be late or missing, so
+  // they only say when to read again.
+  const begunReads = useRef(0);
+  const shownRead = useRef(0);
 
   const refresh = useCallback(async () => {
-    const mine = ++lastRead.current;
-    const saved = await invokeOr<Settings | null>(
-      "get_settings",
-      undefined,
-      null,
-    );
-    if (saved && mine === lastRead.current) setSettings(saved);
+    const mine = ++begunReads.current;
+    const read = () =>
+      invokeOr<Settings | null>("get_settings", undefined, null);
+    const saved = (await read()) ?? (await read());
+    if (!saved || mine < shownRead.current) return;
+    shownRead.current = mine;
+    setSettings(saved);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     let unlisten = () => {};
+    void refresh();
     void listenSafe(EVENT_SETTINGS_CHANGED, () => void refresh()).then((fn) => {
       if (cancelled) {
         fn();
@@ -54,7 +56,6 @@ export function useSettings() {
 
     return () => {
       cancelled = true;
-      lastRead.current += 1;
       unlisten();
     };
   }, [refresh]);
