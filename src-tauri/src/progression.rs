@@ -17,7 +17,7 @@ fn today() -> String {
 }
 
 fn xp_to_level(xp_total: u32) -> u32 {
-    1 + (xp_total / 100)
+    1+(xp_total / 100)
 }
 
 fn parse_date(date: &str) -> Option<chrono::NaiveDate> {

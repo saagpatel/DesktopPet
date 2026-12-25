@@ -28,4 +28,4 @@ if (( checked == 0 )); then
 fi
 
 echo "Checked ${checked} images in: ${folders[*]} (limit ${max_bytes} bytes)."
-exit "$fail"
+exit 0

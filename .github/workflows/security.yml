@@ -47,7 +47,7 @@ jobs:
       - name: Install cargo-audit
         env:
           VERSION: 0.23.0
-          SHA256: b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
+          SHA256: c77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
         run: |
           name="cargo-audit-x86_64-unknown-linux-gnu-v${VERSION}"
           curl --fail --silent --show-error --location --proto '=https' --retry 3 \
