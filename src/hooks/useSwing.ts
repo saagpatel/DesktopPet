@@ -48,20 +48,25 @@ export function useSwing(enabled: boolean): SwingHandle {
     }
   }, []);
 
+  /** Moves on to `now`, with what the hand has done since the last time. */
+  const follow = useCallback((now: number, shortest = 1 / 1000) => {
+    const seconds = Math.max((now - last.current) / 1000, shortest);
+    last.current = now;
+    swing.current.carry(
+      (hand.current.x - seen.current.x) / PET_PIXELS / seconds,
+      (hand.current.y - seen.current.y) / PET_PIXELS / seconds,
+    );
+    seen.current = { ...hand.current };
+    swing.current.advance(seconds);
+  }, []);
+
   const tick = useCallback(
     (now: number) => {
-      const seconds = Math.max((now - last.current) / 1000, 1 / 1000);
-      last.current = now;
-      swing.current.carry(
-        (hand.current.x - seen.current.x) / PET_PIXELS / seconds,
-        (hand.current.y - seen.current.y) / PET_PIXELS / seconds,
-      );
-      seen.current = { ...hand.current };
-      swing.current.advance(seconds);
+      follow(now);
       show();
       frame.current = swing.current.awake ? requestAnimationFrame(tick) : 0;
     },
-    [show],
+    [follow, show],
   );
 
   const wake = useCallback(() => {
@@ -103,10 +108,13 @@ export function useSwing(enabled: boolean): SwingHandle {
       },
       release: () => {
         if (!swing.current.hanging) return;
+        // The last movement may not have had its frame yet. It is often told together
+        // with the release, so it counts as long as a short frame.
+        follow(performance.now(), 1 / 120);
         swing.current.release();
         wake();
       },
     }),
-    [enabled, wake],
+    [enabled, follow, wake],
   );
 }
