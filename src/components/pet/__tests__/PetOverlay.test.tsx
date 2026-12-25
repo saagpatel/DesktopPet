@@ -288,10 +288,13 @@ describe("PetOverlay", () => {
         get_settings: { ...startSettings, alwaysCalm: true },
       };
       act(() => tell());
-      await act(async () => answers[1]());
+      await act(async () => answers[2]());
       const changed = pet.html();
       expect(changed).not.toBe(old);
-      await act(async () => answers[0]());
+      await act(async () => {
+        answers[1]();
+        answers[0]();
+      });
       expect(pet.html()).toBe(changed);
       vi.mocked(listenSafe).mockImplementation(async () => () => {});
     },
