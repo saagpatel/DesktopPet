@@ -19,7 +19,7 @@ DesktopPet is a Tauri-powered desktop companion that floats above your windows a
 
 ### Prerequisites
 
-- Node.js 22.23.3 and npm 12.2.0.
+- Node.js 26 and npm 12.2.0.
 - Bash for the install script and Make for the repository checks.
 - Rust 1.98.1 with Cargo, `rustfmt`, and `clippy` for native checks.
 - For native desktop work, install the [Tauri prerequisites for your OS](https://v2.tauri.app/start/prerequisites/).

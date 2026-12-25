@@ -11,7 +11,7 @@ DesktopPet is a local desktop companion built with Tauri and React. Keep persist
 
 # Setup
 
-- Node.js 22.23.3 and npm 12.2.0 (see `package.json`).
+- Node.js 26 and npm 12.2.0 (see `package.json`).
 - Rust 1.98.1 with `rustfmt` and `clippy` (see `src-tauri/rust-toolchain.toml`).
 - Run `npm ci` to install frontend dependencies.
 - Native desktop builds also need the Tauri prerequisites for the host operating system.
