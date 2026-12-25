@@ -40,8 +40,10 @@ struct State {
 
 impl Store {
     /// Reads the file. One that is not JSON is kept under another name, and the
-    /// store starts empty.
+    /// store starts empty. One that cannot be read is an error, so that nothing is
+    /// written over it.
     fn open(path: PathBuf) -> io::Result<Self> {
+        let path = behind_link(path)?;
         let entries = match fs::read(&path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(entries) => entries,
@@ -122,27 +124,43 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The file itself when `path` is a link, so that the link stays. A link that leads
+/// nowhere is an error: the disk with the data may only be away.
+fn behind_link(path: PathBuf) -> io::Result<PathBuf> {
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_symlink() => fs::canonicalize(&path),
+        _ => Ok(path),
+    }
+}
+
 fn broken_name(path: &Path) -> PathBuf {
     let time = chrono::Utc::now().format("%Y%m%d-%H%M%S%3f");
     path.with_extension(format!("broken-{time}.json"))
 }
 
+/// Two running copies of the app must not fill the same file.
+fn beside_name(path: &Path) -> PathBuf {
+    path.with_extension(format!("{}.new", std::process::id()))
+}
+
 /// Fills a file beside `path` and gives it the name only when it is complete.
 fn write_beside(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    // When the file is a link, the file behind it is replaced and the link stays.
-    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
-    let beside = path.with_extension("json.new");
+    let beside = beside_name(path);
     let written = File::create(&beside).and_then(|mut file| {
-        if let Ok(old) = fs::metadata(&path) {
+        if let Ok(old) = fs::metadata(path) {
             file.set_permissions(old.permissions())?;
         }
         fill(&mut file)?;
-        file.sync_all()?;
+        match file.sync_all() {
+            // Some network drives have no such flush. The data still goes there.
+            Err(error) if error.kind() == ErrorKind::Unsupported => {}
+            flushed => flushed?,
+        }
         drop(file);
-        fs::rename(&beside, &path)
+        fs::rename(&beside, path)
     });
     if written.is_err() {
         let _ = fs::remove_file(&beside);
@@ -268,7 +286,7 @@ mod tests {
 
     /// A folder where the new version should go makes every write fail.
     fn block_writes(folder: &Folder) -> PathBuf {
-        let beside = folder.0.join("store.json.new");
+        let beside = beside_name(&folder.file());
         fs::create_dir(&beside).unwrap();
         beside
     }
@@ -322,6 +340,40 @@ mod tests {
         assert_eq!(names.len(), 2, "{names:?}");
         assert!(names[0].starts_with("store.broken-"), "{names:?}");
         assert_eq!(fs::read(folder.0.join(&names[0])).unwrap(), b"{\"coins\":");
+    }
+
+    #[test]
+    fn what_cannot_be_read_stops_the_start() {
+        let folder = Folder::new();
+        fs::create_dir(folder.file()).unwrap();
+        assert!(Store::open(folder.file()).is_err());
+        assert!(folder.file().is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_nowhere_stops_the_start_and_stays() {
+        let folder = Folder::new();
+        let away = folder.0.join("disk/store.json");
+        std::os::unix::fs::symlink(&away, folder.file()).unwrap();
+        assert!(Store::open(folder.file()).is_err());
+        assert_eq!(fs::read_link(folder.file()).unwrap(), away);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn behind_a_link_a_broken_file_is_kept_and_the_link_stays() {
+        let folder = Folder::new();
+        let real = folder.0.join("elsewhere.json");
+        fs::write(&real, b"{").unwrap();
+        std::os::unix::fs::symlink(&real, folder.file()).unwrap();
+        folder.open().replace_all(entries()).unwrap();
+        assert!(fs::symlink_metadata(folder.file()).unwrap().is_symlink());
+        assert_eq!(saved(&folder), entries());
+        let names = folder.names();
+        assert_eq!(names.len(), 3, "{names:?}");
+        assert!(names[0].starts_with("elsewhere.broken-"), "{names:?}");
+        assert_eq!(fs::read(folder.0.join(&names[0])).unwrap(), b"{");
     }
 
     #[cfg(unix)]
