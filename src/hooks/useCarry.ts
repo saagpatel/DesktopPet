@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, type PointerEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
 
 /** A press that moves less than this is a pat, not a lift. */
@@ -12,21 +19,30 @@ interface Point {
 interface Carried {
   onLift: (at: Point) => void;
   onMove: (at: Point) => void;
-  /** `lifted` is false when the press never became a drag. */
-  onDrop: (lifted: boolean) => void;
+  onDrop: () => void;
+  /** A press that never became a drag, or one without a pointer. */
+  onPat: () => void;
+}
+
+interface Press {
+  from: Point;
+  /** Where the window was, once the system has said so. */
+  window: Point | null;
+  /** How far the hand has come since; null until the pet is lifted. */
+  moved: Point | null;
 }
 
 /**
  * Drags the pet's window along with the pointer. macOS can drag a window by
  * itself, but then never says when it was let go, and a pet has to land.
  */
-export function useCarry({ onLift, onMove, onDrop }: Carried) {
-  const callbacks = useRef({ onLift, onMove, onDrop });
+export function useCarry({ onLift, onMove, onDrop, onPat }: Carried) {
+  const callbacks = useRef({ onLift, onMove, onDrop, onPat });
   useEffect(() => {
-    callbacks.current = { onLift, onMove, onDrop };
+    callbacks.current = { onLift, onMove, onDrop, onPat };
   });
-  const press = useRef<{ from: Point; window: Point | null } | null>(null);
-  const lifted = useRef(false);
+  const press = useRef<Press | null>(null);
+  const dragged = useRef(false);
   const wanted = useRef<Point | null>(null);
   const sending = useRef(false);
 
@@ -48,20 +64,27 @@ export function useCarry({ onLift, onMove, onDrop }: Carried) {
       }
     };
 
+    const place = ({ window, moved }: Press) => {
+      if (!window || !moved) return;
+      wanted.current = { x: window.x + moved.x, y: window.y + moved.y };
+      void send();
+    };
+
     const end = () => {
-      if (!press.current) return;
+      const { current } = press;
       press.current = null;
-      callbacks.current.onDrop(lifted.current);
-      lifted.current = false;
+      if (current?.moved) callbacks.current.onDrop();
     };
 
     return {
       onPointerDown: async (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        const started = {
+        dragged.current = false;
+        const started: Press = {
           from: { x: event.screenX, y: event.screenY },
-          window: null as Point | null,
+          window: null,
+          moved: null,
         };
         press.current = started;
         try {
@@ -71,6 +94,8 @@ export function useCarry({ onLift, onMove, onDrop }: Carried) {
             current.scaleFactor(),
           ]);
           started.window = { x: position.x / scale, y: position.y / scale };
+          // A quick hand may have moved, or even let go, before the answer.
+          if (!press.current || press.current === started) place(started);
         } catch (error) {
           console.warn("[petWindow:lift]", error);
         }
@@ -78,25 +103,30 @@ export function useCarry({ onLift, onMove, onDrop }: Carried) {
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
         const { current } = press;
         if (!current) return;
+        // The release never arrived, for example over another app's window.
+        if (event.buttons === 0) return end();
         const at = { x: event.screenX, y: event.screenY };
         const moved = { x: at.x - current.from.x, y: at.y - current.from.y };
-        if (!lifted.current) {
+        if (!current.moved) {
           if (Math.hypot(moved.x, moved.y) < LIFT_AFTER) return;
-          lifted.current = true;
+          dragged.current = true;
           callbacks.current.onLift(at);
         }
+        current.moved = moved;
         callbacks.current.onMove(at);
-        if (current.window) {
-          wanted.current = {
-            x: current.window.x + moved.x,
-            y: current.window.y + moved.y,
-          };
-          void send();
-        }
+        place(current);
       },
       onPointerUp: end,
       onPointerCancel: end,
       onLostPointerCapture: end,
+      onClick: (event: MouseEvent<HTMLElement>) => {
+        // A drag ends with a click too. One without a pointer, as assistive
+        // tools send it, has a detail of 0 and is always a pat.
+        if (dragged.current && event.detail > 0) return;
+        callbacks.current.onPat();
+      },
+      // The browser's own image drag would take the pointer away.
+      onDragStart: (event: DragEvent<HTMLElement>) => event.preventDefault(),
     };
   }, []);
 }

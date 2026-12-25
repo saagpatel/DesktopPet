@@ -55,6 +55,7 @@ export function PetOverlay() {
   const moveRepairTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const heldRef = useRef(false);
   const lastInteractionAtRef = useRef(0);
 
   useEffect(() => {
@@ -146,26 +147,26 @@ export function PetOverlay() {
     };
   }, []);
 
+  const repairSoon = useCallback(() => {
+    if (moveRepairTimeoutRef.current) {
+      clearTimeout(moveRepairTimeoutRef.current);
+    }
+    moveRepairTimeoutRef.current = setTimeout(() => {
+      // In the hand it may go past the edge. It comes back when it is let go.
+      if (!heldRef.current) void repairPetWindowPosition(getCurrentWindow());
+    }, 180);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     let unlisten = () => {};
-
-    const scheduleRepair = () => {
-      if (moveRepairTimeoutRef.current) {
-        clearTimeout(moveRepairTimeoutRef.current);
-      }
-      // Clamp after drag settles so edge drags still feel natural.
-      moveRepairTimeoutRef.current = setTimeout(() => {
-        void repairPetWindowPosition(currentWindow);
-      }, 180);
-    };
 
     const currentWindow = getCurrentWindow();
     void repairPetWindowPosition(currentWindow);
 
     currentWindow
       .onMoved(() => {
-        scheduleRepair();
+        repairSoon();
       })
       .then((fn) => {
         if (cancelled) {
@@ -185,7 +186,7 @@ export function PetOverlay() {
         clearTimeout(moveRepairTimeoutRef.current);
       }
     };
-  }, []);
+  }, [repairSoon]);
 
   const species = getSpeciesPackById(pet.speciesId);
   // Its own flag, not a stronger focus mode: focus turns every mood into idle,
@@ -230,15 +231,17 @@ export function PetOverlay() {
   // Lifting always works; the swing is for moods that allow movement.
   const swing = useSwing(!calm && !settings.focusModeEnabled);
   const carry = useCarry({
-    onLift: ({ x, y }) => swing.grab(x, y),
-    onMove: ({ x, y }) => swing.carry(x, y),
-    onDrop: (wasLifted) => {
-      if (wasLifted) {
-        swing.release();
-      } else {
-        handleClick();
-      }
+    onLift: ({ x, y }) => {
+      heldRef.current = true;
+      swing.grab(x, y);
     },
+    onMove: ({ x, y }) => swing.carry(x, y),
+    onDrop: () => {
+      heldRef.current = false;
+      swing.release();
+      repairSoon();
+    },
+    onPat: handleClick,
   });
 
   useEffect(

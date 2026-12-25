@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useCarry } from "../useCarry";
 
 const setPosition = vi.fn();
+const outerPosition = vi.fn();
 vi.mock("@tauri-apps/api/window", () => ({
   LogicalPosition: class {
     constructor(
@@ -12,14 +13,19 @@ vi.mock("@tauri-apps/api/window", () => ({
   },
   getCurrentWindow: () => ({
     // A Retina screen: 800, 600 in real pixels is 400, 300 in points.
-    outerPosition: async () => ({ x: 800, y: 600 }),
+    outerPosition: () => outerPosition(),
     scaleFactor: async () => 2,
     setPosition,
   }),
 }));
 
 describe("useCarry", () => {
-  const seen = { onLift: vi.fn(), onMove: vi.fn(), onDrop: vi.fn() };
+  const seen = {
+    onLift: vi.fn(),
+    onMove: vi.fn(),
+    onDrop: vi.fn(),
+    onPat: vi.fn(),
+  };
 
   function Pet() {
     return <div data-testid="pet" {...useCarry(seen)} />;
@@ -28,15 +34,22 @@ describe("useCarry", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     setPosition.mockResolvedValue(undefined);
+    outerPosition.mockResolvedValue({ x: 800, y: 600 });
     HTMLElement.prototype.setPointerCapture = vi.fn();
     render(<Pet />);
   });
 
   const send = async (
-    kind: "pointerDown" | "pointerMove" | "pointerUp" | "lostPointerCapture",
+    kind:
+      | "pointerDown"
+      | "pointerMove"
+      | "pointerUp"
+      | "pointerCancel"
+      | "lostPointerCapture"
+      | "click",
     screenX = 0,
     screenY = 0,
-    button = 0,
+    { button = 0, held = kind === "pointerMove", detail = 1 } = {},
   ) => {
     await act(async () => {
       const event = new MouseEvent(kind.toLowerCase(), {
@@ -44,6 +57,8 @@ describe("useCarry", () => {
         screenX,
         screenY,
         button,
+        buttons: held ? 1 : 0,
+        detail,
       });
       fireEvent(screen.getByTestId("pet"), event);
     });
@@ -53,9 +68,11 @@ describe("useCarry", () => {
     await send("pointerDown", 500, 500);
     await send("pointerMove", 502, 501);
     await send("pointerUp", 502, 501);
+    await send("click", 502, 501);
     expect(seen.onLift).not.toHaveBeenCalled();
+    expect(seen.onDrop).not.toHaveBeenCalled();
     expect(setPosition).not.toHaveBeenCalled();
-    expect(seen.onDrop).toHaveBeenCalledExactlyOnceWith(false);
+    expect(seen.onPat).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the window under the hand and says when it is let go", async () => {
@@ -65,8 +82,59 @@ describe("useCarry", () => {
     expect(setPosition).toHaveBeenLastCalledWith({ x: 460, y: 320 });
     await send("pointerUp", 560, 520);
     await send("lostPointerCapture");
+    await send("click", 560, 520);
     expect(seen.onLift).toHaveBeenCalledTimes(1);
-    expect(seen.onDrop).toHaveBeenCalledExactlyOnceWith(true);
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    expect(seen.onPat).not.toHaveBeenCalled();
+  });
+
+  it("lets go when the button is up but the release never arrived", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    setPosition.mockClear();
+    await send("pointerMove", 90, 0, { held: false });
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    await send("pointerMove", 120, 0);
+    expect(setPosition).not.toHaveBeenCalled();
+  });
+
+  it("does not take a press that the system cancels for a pat", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerCancel");
+    expect(seen.onPat).not.toHaveBeenCalled();
+    expect(seen.onDrop).not.toHaveBeenCalled();
+  });
+
+  it("can be patted without a pointer, also after a drag", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerUp", 40, 0);
+    await send("click", 0, 0, { detail: 0 });
+    expect(seen.onPat).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not lose a drag that is over before the window answers", async () => {
+    let answer = (_: { x: number; y: number }) => {};
+    outerPosition.mockReturnValueOnce(
+      new Promise((done) => {
+        answer = done;
+      }),
+    );
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 30, 10);
+    await send("pointerUp", 30, 10);
+    expect(setPosition).not.toHaveBeenCalled();
+    await act(async () => answer({ x: 800, y: 600 }));
+    expect(setPosition).toHaveBeenCalledExactlyOnceWith({ x: 430, y: 310 });
+  });
+
+  it("keeps the browser from dragging the picture instead", () => {
+    const event = new MouseEvent("dragstart", {
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(screen.getByTestId("pet"), event);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("skips to the newest place when the window is slow to move", async () => {
@@ -83,10 +151,11 @@ describe("useCarry", () => {
   });
 
   it("ignores the other mouse buttons", async () => {
-    await send("pointerDown", 0, 0, 2);
+    await send("pointerDown", 0, 0, { button: 2 });
     await send("pointerMove", 90, 90);
     await send("pointerUp", 90, 90);
     expect(seen.onLift).not.toHaveBeenCalled();
     expect(seen.onDrop).not.toHaveBeenCalled();
+    expect(seen.onPat).not.toHaveBeenCalled();
   });
 });
