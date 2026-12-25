@@ -53,6 +53,19 @@ describe("swing", () => {
     expect(swing.pose).toEqual({ angle: 0, feet: 0, stretch: 0, flap: 0 });
   });
 
+  it("is not pushed by a hand that has let go", () => {
+    const landing = (late: number) => {
+      const swing = new Swing();
+      swing.grab();
+      swing.advance(0.2);
+      swing.release();
+      swing.carry(late, late);
+      swing.advance(0.05);
+      return swing.pose;
+    };
+    expect(landing(20)).toEqual(landing(0));
+  });
+
   it("moves the same at 30, 60 and 120 frames a second", () => {
     const [slow, usual, fast] = [30, 60, 120].map((rate) => {
       const swing = new Swing();

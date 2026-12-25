@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPet } from "../../../hooks/usePet";
 import {
@@ -217,6 +217,16 @@ describe("PetOverlay", () => {
     frames.mockClear();
     await pass(5_000);
     expect(frames).not.toHaveBeenCalled();
+  });
+
+  it("draws the grown penguin with wings and feet of their own, unless calm", async () => {
+    const grown = { speciesId: "penguin", currentStage: 2 };
+    starts(grown);
+    const parts = (html: string) => html.split("data-part=").length - 1;
+    expect(parts((await show()).html())).toBe(3);
+    cleanup();
+    starts(grown, { alwaysCalm: true });
+    expect(parts((await show()).html())).toBe(0);
   });
 
   it("can be carried when calm, without swinging", async () => {

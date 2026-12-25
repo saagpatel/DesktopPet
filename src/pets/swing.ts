@@ -59,7 +59,8 @@ export class Swing {
 
   /** How fast the hand moves now, in pet heights a second; y grows downwards. */
   carry(x: number, y: number): void {
-    this.handSpeed = { x, y };
+    // The last movement may be told after the pet was let go. It has no hand then.
+    if (this.held) this.handSpeed = { x, y };
   }
 
   /** The hand lets go: the pet lands where it is and squashes. */

@@ -83,7 +83,7 @@ export function PetCharacter({
       <div
         role="img"
         aria-label={name}
-        className={look}
+        className={`${look} [&>svg]:size-full`}
         dangerouslySetInnerHTML={{ __html: grownPenguin }}
       />
     ) : (
