@@ -1,7 +1,7 @@
+use crate::{storage::StoreExt, store::Store};
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Runtime};
-use tauri_plugin_store::{Store, StoreExt};
+use tauri::{AppHandle, Emitter};
 
 use crate::{
     events::{
@@ -124,16 +124,13 @@ trait Entries {
     fn replace_all(&self, entries: Vec<Entry>) -> Result<(), String>;
 }
 
-impl<R: Runtime> Entries for Store<R> {
+impl Entries for Store {
     fn all(&self) -> Vec<Entry> {
-        self.entries()
+        self.entries().into_iter().collect()
     }
 
     fn replace_all(&self, entries: Vec<Entry>) -> Result<(), String> {
-        self.clear();
-        for (key, value) in entries {
-            self.set(key, value);
-        }
+        self.replace(entries.into_iter().collect());
         // Flush at once: an import or a reset is over only when it is on disk.
         self.save().map_err(|e| e.to_string())
     }
@@ -229,7 +226,7 @@ pub fn import_app_snapshot(
     }
     let snapshot = sanitize_snapshot(snapshot);
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    replace_or_restore(&*store, snapshot.clone())?;
+    replace_or_restore(&store, snapshot.clone())?;
     emit_snapshot_refresh_events(&app, &snapshot);
     Ok("Import complete".to_string())
 }
@@ -242,7 +239,7 @@ pub fn reset_app_state(
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
     let snapshot = AppSnapshot::default();
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    replace_or_restore(&*store, snapshot.clone())?;
+    replace_or_restore(&store, snapshot.clone())?;
     emit_snapshot_refresh_events(&app, &snapshot);
     Ok("App data reset to defaults".to_string())
 }
@@ -375,6 +372,20 @@ mod tests {
     fn a_failed_import_says_when_the_way_back_failed_too() {
         let error = replace_or_restore(&old_store(2), AppSnapshot::default()).unwrap_err();
         assert!(error.contains("rollback also failed"), "{error}");
+    }
+
+    /// With the real store, whose file cannot be replaced.
+    #[test]
+    fn an_import_that_cannot_be_saved_says_so_and_changes_nothing() {
+        use crate::{copies::tests::Folder, store::Store};
+        let folder = Folder::with(b"{\"old\": 1}");
+        let before = crate::copies::read(&folder.file()).unwrap();
+        let store = Store::new(folder.file(), before.clone());
+        folder.block_saving();
+        let error = replace_or_restore(&store, AppSnapshot::default()).unwrap_err();
+        assert!(error.starts_with("Could not save"), "{error}");
+        assert_eq!(store.entries(), before);
+        assert_eq!(std::fs::read(folder.file()).unwrap(), b"{\"old\": 1}");
     }
 
     #[test]
