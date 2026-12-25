@@ -58,6 +58,7 @@ export function ControlPanel() {
     progressToNext,
     stageProgress,
     stageSpan,
+    refresh: refreshPet,
     setCustomization,
     setSpecies,
     interact,
@@ -65,7 +66,7 @@ export function ControlPanel() {
   const { available } = useCoins();
   const { goals } = useGoals();
   const { tasks, addTask, toggleTask, deleteTask } = useTasks();
-  const { settings, updateSettings } = useSettings();
+  const { settings, refresh: refreshSettings, updateSettings } = useSettings();
   const { loadouts, saveLoadout, applyLoadout } = useCustomization();
   const { progress } = useProgress();
   const { summaries } = useAnalytics();
@@ -238,6 +239,7 @@ export function ControlPanel() {
           <ShopPanel
             available={available}
             ownedAccessories={pet.ownedAccessories ?? pet.accessories}
+            onBought={() => void refreshPet()}
           />
         )}
         {tab === "stats" && (
@@ -262,7 +264,10 @@ export function ControlPanel() {
               void saveLoadout(loadout);
             }}
             onApplyLoadout={(name) => {
-              void applyLoadout(name);
+              void applyLoadout(name).then(
+                (applied) =>
+                  applied && Promise.all([refreshSettings(), refreshPet()]),
+              );
             }}
           />
         )}
@@ -294,6 +299,9 @@ export function ControlPanel() {
             }
             onSetFocusModeEnabled={(enabled) =>
               void updateSettings({ focusModeEnabled: enabled })
+            }
+            onSetAlwaysCalm={(enabled) =>
+              void updateSettings({ alwaysCalm: enabled })
             }
             onSetAnimationBudget={(budget) =>
               void updateSettings({ animationBudget: budget })

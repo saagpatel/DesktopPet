@@ -72,6 +72,7 @@ describe("photo booth", () => {
     const pet: PetState = {
       currentStage: 0,
       animationState: "idle",
+      poseId: "",
       accessories: [],
       totalPomodoros: 2,
       speciesId: "penguin",
@@ -98,6 +99,7 @@ describe("photo booth", () => {
       soundVolume: 0.7,
       quietModeEnabled: true,
       focusModeEnabled: false,
+      alwaysCalm: false,
       animationBudget: "medium",
       enabledSeasonalPacks: [],
       validatedSpeciesPacks: ["penguin"],
@@ -132,6 +134,7 @@ describe("photo booth", () => {
     const pet: PetState = {
       currentStage: 1,
       animationState: "idle",
+      poseId: "",
       accessories: [],
       totalPomodoros: 8,
       speciesId: "cat",
@@ -158,6 +161,7 @@ describe("photo booth", () => {
       soundVolume: 0.7,
       quietModeEnabled: true,
       focusModeEnabled: false,
+      alwaysCalm: false,
       animationBudget: "medium",
       enabledSeasonalPacks: [],
       validatedSpeciesPacks: ["penguin", "cat"],

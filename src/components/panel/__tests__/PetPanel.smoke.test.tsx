@@ -7,6 +7,7 @@ import type { PetEvent, PetState } from "../../../store/types";
 const pet: PetState = {
   currentStage: 1,
   animationState: "idle",
+  poseId: "",
   accessories: [],
   totalPomodoros: 6,
   speciesId: "penguin",

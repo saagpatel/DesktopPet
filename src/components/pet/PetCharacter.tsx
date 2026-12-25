@@ -10,6 +10,8 @@ interface Props {
   speciesMotionClass?: string;
   /** Set to hold one still pose for this mood instead of moving. */
   calmMood?: CalmMood;
+  /** A still pet answers a pat with its eyes only. */
+  patted?: boolean;
 }
 
 const ACCESSORY_GLYPHS: Record<ShopItemId, string> = {
@@ -46,6 +48,7 @@ export function PetCharacter({
   speciesId,
   speciesMotionClass,
   calmMood,
+  patted,
 }: Props) {
   const species = getSpeciesPackById(speciesId);
   const stageIndex = Math.max(0, Math.min(2, stage));
@@ -71,7 +74,7 @@ export function PetCharacter({
   const drawing = (
     <img
       src={species.stageSprites[stageIndex]}
-      alt={`${species.name} stage ${stageIndex + 1}${calmMood ? `, ${MOOD_WORDS[calmMood]}` : ""}`}
+      alt={`${species.name} stage ${stageIndex + 1}${calmMood ? `, ${MOOD_WORDS[calmMood]}${patted ? ", smiling" : ""}` : ""}`}
       className={`w-[210px] h-[210px] object-contain drop-shadow-[0_10px_14px_rgba(15,23,42,0.14)] ${calmMood ? "" : motionClass}`}
     />
   );
@@ -81,6 +84,7 @@ export function PetCharacter({
       {calmMood ? (
         <CalmPose
           mood={calmMood}
+          patted={patted}
           eyes={species.stageEyes?.[stageIndex]}
           anchors={species.accessoryAnchors}
         >

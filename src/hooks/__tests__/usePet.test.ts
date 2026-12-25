@@ -1,155 +1,145 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { renderHook, act, waitFor } from "@testing-library/react";
-import { usePet } from "../usePet";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invokeMaybe, invokeOr } from "../../lib/tauri";
+import type { PetState } from "../../store/types";
+import { defaultPet, usePet } from "../usePet";
 
-// Mock Tauri
+// Like the app: a change is saved, every window hears of it, then comes the answer.
+const app = vi.hoisted(() => ({
+  saved: {} as unknown,
+  tell: () => {},
+}));
+
 vi.mock("../../lib/tauri", () => ({
-  invokeMaybe: vi.fn(async (command: string) => {
-    if (command === "pet_interact") {
-      return {
-        currentStage: 0,
-        mood: "happy",
-        energy: 70,
-        hunger: 30,
-        cleanliness: 70,
-        affection: 60,
-        speciesId: "penguin",
-        totalPomodoros: 0,
-        evolutionThresholds: [0, 5, 15],
-      };
-    }
-    if (command === "set_pet_customization") {
-      return {
-        currentStage: 0,
-        skin: "neon",
-        scene: "beach",
-        speciesId: "penguin",
-        totalPomodoros: 0,
-        evolutionThresholds: [0, 5, 15],
-      };
-    }
-    if (command === "set_pet_species") {
-      return {
-        currentStage: 0,
-        speciesId: "cat",
-        totalPomodoros: 0,
-        evolutionThresholds: [0, 5, 15],
-      };
-    }
-    return null;
+  invokeMaybe: vi.fn(async (_command: string, args: object) => {
+    app.saved = { ...(app.saved as object), ...args };
+    app.tell();
+    return app.saved;
   }),
-  invokeOr: vi.fn(async (command: string, _args: any, defaultValue: any) => {
-    if (command === "get_pet_state") {
-      return {
-        currentStage: 0,
-        animationState: "idle",
-        accessories: [],
-        totalPomodoros: 0,
-        speciesId: "penguin",
-        evolutionThresholds: [0, 5, 15],
-        mood: "content",
-        energy: 80,
-        hunger: 20,
-        cleanliness: 80,
-        affection: 50,
-        personality: "balanced",
-        evolutionPath: "undetermined",
-        skin: "classic",
-        scene: "meadow",
-        lastInteraction: null,
-        lastCareUpdateAt: new Date().toISOString(),
-      };
-    }
-    return defaultValue;
+  invokeOr: vi.fn(async () => app.saved),
+  listenSafe: vi.fn(async (_event: string, handler: typeof app.tell) => {
+    app.tell = handler;
+    return () => {};
   }),
-  listenSafe: vi.fn(() => Promise.resolve(() => {})),
 }));
 
 describe("usePet", () => {
+  const pet = (changes: Partial<PetState>): PetState => ({
+    ...defaultPet,
+    ...changes,
+  });
+  const show = async () => {
+    const { result } = renderHook(() => usePet());
+    await act(async () => {});
+    return result;
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
+    app.saved = defaultPet;
+    vi.mocked(invokeOr).mockImplementation((async () => app.saved) as never);
   });
 
-  it("should initialize with default pet state", async () => {
-    const { result } = renderHook(() => usePet());
+  /** Reads that are answered when the test says so, with what was saved when they
+   * began. */
+  function slowReads() {
+    const answers: (() => Promise<void>)[] = [];
+    vi.mocked(invokeOr).mockImplementation((() => {
+      const saved = app.saved;
+      return new Promise((resolve) => {
+        answers.push(() => act(async () => resolve(saved)));
+      });
+    }) as never);
+    return answers;
+  }
 
-    await waitFor(() => {
-      expect(result.current.pet).toBeDefined();
-    });
-
-    expect(result.current.pet.speciesId).toBe("penguin");
-    expect(result.current.pet.currentStage).toBe(0);
-  });
-
-  it("should calculate stage progress correctly", async () => {
-    const { result } = renderHook(() => usePet());
-
-    await waitFor(() => {
-      expect(result.current.pet).toBeDefined();
-    });
-
-    expect(result.current.stageProgress).toBe(0);
+  it("starts with the saved pet", async () => {
+    app.saved = pet({ speciesId: "cat", totalPomodoros: 3 });
+    const result = await show();
+    expect(result.current.pet.speciesId).toBe("cat");
+    expect(result.current.stageProgress).toBe(3);
     expect(result.current.progressToNext).toBeLessThanOrEqual(1);
+    expect(result.current.stageName).toBe(result.current.species.stageNames[0]);
   });
 
-  it("should get correct stage name from species pack", async () => {
-    const { result } = renderHook(() => usePet());
-
-    await waitFor(() => {
-      expect(result.current.stageName).toBeDefined();
+  it("sends each change and shows it", async () => {
+    const result = await show();
+    await act(() => result.current.setCustomization("neon", "space"));
+    expect(invokeMaybe).toHaveBeenLastCalledWith("set_pet_customization", {
+      skin: "neon",
+      scene: "space",
     });
-
-    expect(typeof result.current.stageName).toBe("string");
-  });
-
-  it("should interact with pet and update state", async () => {
-    const { result } = renderHook(() => usePet());
-
-    await waitFor(() => {
-      expect(result.current.pet).toBeDefined();
-    });
-
-    await act(async () => {
-      await result.current.interact("pet");
-    });
-
-    await waitFor(() => {
-      expect(result.current.pet.mood).toBe("happy");
+    expect(result.current.pet).toMatchObject({ skin: "neon", scene: "space" });
+    await act(() => result.current.setSpecies("cat", [0, 5, 15]));
+    expect(result.current.species.id).toBe("cat");
+    await act(() => result.current.interact("feed"));
+    expect(invokeMaybe).toHaveBeenLastCalledWith("pet_interact", {
+      action: "feed",
     });
   });
 
-  it("should set customization (skin and scene)", async () => {
-    const { result } = renderHook(() => usePet());
-
-    await waitFor(() => {
-      expect(result.current.pet).toBeDefined();
+  it("keeps the reward when a care action completes a quest", async () => {
+    const result = await show();
+    const fed = pet({ affection: 54, lastInteraction: "feed" });
+    const rewarded = pet({ affection: 66, lastInteraction: "quest_complete" });
+    vi.mocked(invokeMaybe).mockImplementationOnce(async () => {
+      app.saved = rewarded;
+      app.tell();
+      return fed;
     });
-
-    await act(async () => {
-      await result.current.setCustomization("neon", "beach");
-    });
-
-    await waitFor(() => {
-      expect(result.current.pet.skin).toBe("neon");
-      expect(result.current.pet.scene).toBe("beach");
-    });
+    await act(() => result.current.interact("feed"));
+    expect(result.current.pet).toEqual(rewarded);
   });
 
-  it("should change pet species", async () => {
-    const { result } = renderHook(() => usePet());
+  it("does not let a slow first load undo a change", async () => {
+    const answers = slowReads();
+    const result = await show();
+    app.saved = pet({ affection: 90 });
+    act(() => app.tell());
+    await answers[2]();
+    await answers[1]();
+    await answers[0]();
+    expect(result.current.pet.affection).toBe(90);
+  });
 
-    await waitFor(() => {
-      expect(result.current.pet).toBeDefined();
-    });
+  it("shows the newest of two changes whose reads are answered late", async () => {
+    const result = await show();
+    const answers = slowReads();
+    app.saved = pet({ skin: "neon" });
+    act(() => app.tell());
+    app.saved = pet({ skin: "pixel" });
+    act(() => app.tell());
+    await answers[1]();
+    await answers[0]();
+    expect(result.current.pet.skin).toBe("pixel");
+  });
 
-    const initialSpecies = result.current.pet.speciesId;
+  it("keeps a good read when a newer one fails, and tries that once more", async () => {
+    const result = await show();
+    const answers = slowReads();
+    app.saved = pet({ skin: "neon" });
+    act(() => app.tell());
+    vi.mocked(invokeOr).mockClear();
+    vi.mocked(invokeOr).mockImplementation((async () => null) as never);
+    await act(async () => app.tell());
+    expect(invokeOr).toHaveBeenCalledTimes(2);
+    await answers[0]();
+    expect(result.current.pet.skin).toBe("neon");
 
-    await act(async () => {
-      await result.current.setSpecies("cat", [0, 5, 15]);
-    });
+    app.saved = pet({ skin: "pixel" });
+    vi.mocked(invokeOr).mockImplementation((async () => app.saved) as never);
+    vi.mocked(invokeOr).mockResolvedValueOnce(null);
+    await act(async () => app.tell());
+    expect(result.current.pet.skin).toBe("pixel");
+  });
 
-    await waitFor(() => {
-      expect(result.current.pet.speciesId).not.toBe(initialSpecies);
-    });
+  it("shows a saved change when no event comes, and nothing when it is refused", async () => {
+    const result = await show();
+    app.tell = () => {};
+    await act(() => result.current.setCustomization("neon"));
+    expect(result.current.pet.skin).toBe("neon");
+    vi.mocked(invokeMaybe).mockResolvedValueOnce(null);
+    await act(() => result.current.setCustomization("pixel"));
+    expect(result.current.pet.skin).toBe("neon");
   });
 });

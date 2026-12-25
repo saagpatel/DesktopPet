@@ -148,7 +148,6 @@ export function usePomodoro() {
     clearTimer();
     const p = TIMER_PRESETS[state.preset];
     deadlineRef.current = null;
-    invokeQuiet("set_pet_animation", { animation: "idle" });
     setState((s) => ({
       ...s,
       phase: "idle",
@@ -240,7 +239,6 @@ export function usePomodoro() {
             };
           } else if (prev.phase === "break") {
             // Break complete → idle
-            invokeQuiet("set_pet_animation", { animation: "idle" });
             const p = TIMER_PRESETS[prev.preset];
             deadlineRef.current = null;
             return {
@@ -265,7 +263,6 @@ export function usePomodoro() {
     const timeout = setTimeout(() => {
       const p = TIMER_PRESETS[state.preset];
       deadlineRef.current = Date.now() + p.break * 1000;
-      invokeQuiet("set_pet_animation", { animation: "break" });
       // Track break goal (absolute count — each completed work session starts a break)
       setState((s) => ({
         ...s,

@@ -28,6 +28,7 @@ export interface SettingsPanelProps {
   onSetSoundVolume: (volume: number) => void;
   onSetQuietModeEnabled: (enabled: boolean) => void;
   onSetFocusModeEnabled: (enabled: boolean) => void;
+  onSetAlwaysCalm: (enabled: boolean) => void;
   onSetAnimationBudget: (budget: "low" | "medium" | "high") => void;
   onExportData: () => Promise<string>;
   onImportData: (rawJson: string) => Promise<string>;
@@ -51,6 +52,7 @@ export function SettingsPanel({
   onSetSoundVolume,
   onSetQuietModeEnabled,
   onSetFocusModeEnabled,
+  onSetAlwaysCalm,
   onSetAnimationBudget,
   onExportData,
   onImportData,
@@ -160,6 +162,23 @@ export function SettingsPanel({
             onChange={(event) => onSetFocusModeEnabled(event.target.checked)}
           />
         </label>
+        <label className="flex items-center justify-between gap-3 text-sm">
+          <span style={{ color: "var(--text-color)" }}>Always calm</span>
+          <input
+            type="checkbox"
+            checked={settings.alwaysCalm}
+            onChange={(event) => onSetAlwaysCalm(event.target.checked)}
+            aria-describedby="always-calm-note"
+          />
+        </label>
+        <p
+          id="always-calm-note"
+          className="text-xs"
+          style={{ color: "var(--muted-color)" }}
+        >
+          Your pet holds one still pose for each mood. It already does this when
+          Reduce Motion is on, or while a Mac runs on battery.
+        </p>
         <label
           className="text-xs flex flex-col gap-1"
           style={{ color: "var(--muted-color)" }}

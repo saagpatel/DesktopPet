@@ -5,6 +5,7 @@ pub mod goals;
 pub mod maintenance;
 pub mod pet;
 pub mod pomodoro;
+pub mod power;
 pub mod progress;
 pub mod settings;
 pub mod shop;

@@ -15,6 +15,7 @@ const settings: Settings = {
   soundVolume: 0.7,
   quietModeEnabled: true,
   focusModeEnabled: false,
+  alwaysCalm: false,
   animationBudget: "medium",
   enabledSeasonalPacks: [],
   validatedSpeciesPacks: ["penguin"],
@@ -26,6 +27,7 @@ const settings: Settings = {
 const pet: PetState = {
   currentStage: 0,
   animationState: "idle",
+  poseId: "",
   accessories: [],
   totalPomodoros: 0,
   speciesId: "penguin",
