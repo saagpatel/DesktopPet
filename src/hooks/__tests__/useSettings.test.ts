@@ -4,79 +4,39 @@ import { invokeMaybe, invokeOr } from "../../lib/tauri";
 import type { Settings } from "../../store/types";
 import { useSettings } from "../useSettings";
 
-// Like the app: a saved change reaches every window as an event.
-const windows = vi.hoisted(() => ({
+const start = {
+  timerPreset: "standard",
+  notificationsEnabled: true,
+  toastNotificationsEnabled: false,
+  trayBadgeEnabled: true,
+  notificationWhitelist: ["session_complete"],
+  soundsEnabled: false,
+  soundVolume: 0.7,
+  quietModeEnabled: true,
+  focusModeEnabled: false,
+  animationBudget: "medium",
+  enabledSeasonalPacks: [],
+  validatedSpeciesPacks: ["penguin"],
+  uiTheme: "sunrise",
+  petSkin: "classic",
+  petScene: "meadow",
+} satisfies Settings;
+
+// Like the app: a change is saved, every window hears of it, then comes the answer.
+const app = vi.hoisted(() => ({
+  saved: {} as unknown,
   tell: (_event: { payload: unknown }) => {},
 }));
 
 vi.mock("../../lib/tauri", () => ({
-  invokeMaybe: vi.fn(async (command: string, args: any) => {
-    if (command === "update_settings") {
-      const payload = {
-        timerPreset: args.patch?.timerPreset || "standard",
-        notificationsEnabled:
-          args.patch?.notificationsEnabled !== undefined
-            ? args.patch.notificationsEnabled
-            : true,
-        toastNotificationsEnabled:
-          args.patch?.toastNotificationsEnabled !== undefined
-            ? args.patch.toastNotificationsEnabled
-            : false,
-        trayBadgeEnabled:
-          args.patch?.trayBadgeEnabled !== undefined
-            ? args.patch.trayBadgeEnabled
-            : true,
-        notificationWhitelist: ["session_complete"],
-        soundsEnabled:
-          args.patch?.soundsEnabled !== undefined
-            ? args.patch.soundsEnabled
-            : false,
-        soundVolume:
-          args.patch?.soundVolume !== undefined ? args.patch.soundVolume : 0.7,
-        quietModeEnabled:
-          args.patch?.quietModeEnabled !== undefined
-            ? args.patch.quietModeEnabled
-            : true,
-        focusModeEnabled:
-          args.patch?.focusModeEnabled !== undefined
-            ? args.patch.focusModeEnabled
-            : false,
-        animationBudget: args.patch?.animationBudget || "medium",
-        enabledSeasonalPacks: args.patch?.enabledSeasonalPacks || [],
-        validatedSpeciesPacks: args.patch?.validatedSpeciesPacks || ["penguin"],
-        uiTheme: args.patch?.uiTheme || "sunrise",
-        petSkin: args.patch?.petSkin || "classic",
-        petScene: args.patch?.petScene || "meadow",
-      };
-      windows.tell({ payload });
-      return payload;
-    }
-    return null;
+  invokeMaybe: vi.fn(async (_command: string, args: { patch: object }) => {
+    app.saved = { ...(app.saved as object), ...args.patch };
+    app.tell({ payload: app.saved });
+    return app.saved;
   }),
-  invokeOr: vi.fn(async (command: string, _args: any, defaultValue: any) => {
-    if (command === "get_settings") {
-      return {
-        timerPreset: "standard",
-        notificationsEnabled: true,
-        toastNotificationsEnabled: false,
-        trayBadgeEnabled: true,
-        notificationWhitelist: ["session_complete"],
-        soundsEnabled: false,
-        soundVolume: 0.7,
-        quietModeEnabled: true,
-        focusModeEnabled: false,
-        animationBudget: "medium",
-        enabledSeasonalPacks: [],
-        validatedSpeciesPacks: ["penguin"],
-        uiTheme: "sunrise",
-        petSkin: "classic",
-        petScene: "meadow",
-      };
-    }
-    return defaultValue;
-  }),
-  listenSafe: vi.fn(async (_event: string, handler: typeof windows.tell) => {
-    windows.tell = handler;
+  invokeOr: vi.fn(async () => app.saved),
+  listenSafe: vi.fn(async (_event: string, handler: typeof app.tell) => {
+    app.tell = handler;
     return () => {};
   }),
 }));
@@ -84,6 +44,7 @@ vi.mock("../../lib/tauri", () => ({
 describe("useSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    app.saved = start;
   });
 
   it("should initialize with default settings", async () => {
@@ -151,8 +112,11 @@ describe("useSettings", () => {
     });
   });
 
-  const settings = (changes: Partial<Settings>) =>
-    ({ notificationWhitelist: [], ...changes }) as Settings;
+  const settings = (changes: Partial<Settings>): Settings => ({
+    ...start,
+    ...changes,
+  });
+  const loaded = () => waitFor(() => expect(invokeOr).toHaveBeenCalled());
 
   it("keeps both choices when the older answer comes last", async () => {
     const answers: ((settings: Settings) => void)[] = [];
@@ -162,7 +126,7 @@ describe("useSettings", () => {
       .mockImplementationOnce(wait)
       .mockImplementationOnce(wait);
     const { result } = renderHook(() => useSettings());
-    await waitFor(() => expect(invokeOr).toHaveBeenCalled());
+    await loaded();
 
     const first = settings({ notificationWhitelist: ["timer_idle"] });
     const both = settings({
@@ -175,27 +139,53 @@ describe("useSettings", () => {
       void result.current.updateSettings({
         toastChoice: { event: "break_start", enabled: true },
       });
-      windows.tell({ payload: first });
-      windows.tell({ payload: both });
+      app.tell({ payload: first });
+      app.tell({ payload: both });
+      app.saved = both;
       answers[1](both);
     });
     await act(async () => answers[0](first));
 
-    expect(result.current.settings.notificationWhitelist).toEqual([
-      "timer_idle",
-      "break_start",
-    ]);
+    expect(result.current.settings).toEqual(both);
   });
 
-  it("does not let a slow first load undo a change", async () => {
-    let answer = (_settings: Settings) => {};
-    vi.mocked(invokeOr).mockImplementationOnce(
-      () => new Promise((resolve) => (answer = resolve)) as never,
-    );
+  it("shows a saved change when no event comes", async () => {
     const { result } = renderHook(() => useSettings());
-    await waitFor(() => expect(invokeOr).toHaveBeenCalled());
-    act(() => windows.tell({ payload: settings({ uiTheme: "dusk" }) }));
-    await act(async () => answer(settings({ uiTheme: "sunrise" })));
+    await loaded();
+    app.tell = () => {};
+    await act(() => result.current.updateSettings({ soundsEnabled: true }));
+    expect(result.current.settings.soundsEnabled).toBe(true);
+    await act(() => result.current.updateSettings({ soundsEnabled: false }));
+    expect(result.current.settings.soundsEnabled).toBe(false);
+  });
+
+  it("does not let a slow read undo a change", async () => {
+    let answer = (_settings: Settings) => {};
+    const slow = () =>
+      new Promise<Settings>((resolve) => (answer = resolve)) as Promise<never>;
+    // The first load, and then the read after a change.
+    vi.mocked(invokeOr).mockImplementationOnce(slow);
+    const { result } = renderHook(() => useSettings());
+    await loaded();
+    act(() => app.tell({ payload: settings({ uiTheme: "dusk" }) }));
+    await act(async () => answer(start));
     expect(result.current.settings.uiTheme).toBe("dusk");
+
+    vi.mocked(invokeOr).mockImplementationOnce(slow);
+    await act(async () => {
+      void result.current.updateSettings({ soundVolume: 0.2 });
+    });
+    const old = settings({ soundVolume: 0.2 });
+    act(() => app.tell({ payload: settings({ soundVolume: 0.9 }) }));
+    await act(async () => answer(old));
+    expect(result.current.settings.soundVolume).toBe(0.9);
+  });
+
+  it("keeps what is shown when a change is refused", async () => {
+    const { result } = renderHook(() => useSettings());
+    await loaded();
+    vi.mocked(invokeMaybe).mockResolvedValueOnce(null);
+    await act(() => result.current.updateSettings({ soundVolume: 0.1 }));
+    expect(result.current.settings).toEqual(start);
   });
 });
