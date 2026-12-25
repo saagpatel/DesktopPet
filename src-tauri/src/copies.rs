@@ -4,7 +4,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -41,9 +41,12 @@ impl Copies {
     }
 
     fn check_with(file: PathBuf, flush: Flush) -> io::Result<(Self, Entries)> {
-        let copies = Self::open(file, flush)?;
-        let bytes =
-            fs::read(&copies.file).map_err(|error| explain(error, CANNOT_BE_READ, &copies.file))?;
+        let (copies, mut store) = Self::open(file, flush)?;
+        let mut bytes = Vec::new();
+        // From the file that was opened and checked, whatever is at its path by now.
+        store
+            .read_to_end(&mut bytes)
+            .map_err(|error| explain(error, CANNOT_BE_READ, &copies.file))?;
         // Just made, or cut short to nothing. The first save fills it.
         let entries = if bytes.is_empty() {
             Entries::new()
@@ -53,7 +56,7 @@ impl Copies {
         Ok((copies, entries))
     }
 
-    fn open(file: PathBuf, flush: Flush) -> io::Result<Self> {
+    fn open(file: PathBuf, flush: Flush) -> io::Result<(Self, File)> {
         let folder = file.with_extension("copies");
         let unusable = |error| {
             explain(
@@ -67,24 +70,26 @@ impl Copies {
         #[cfg(not(unix))]
         make_private(&folder).map_err(unusable)?;
         let closed = |error| explain(error, CANNOT_BE_READ, &file);
-        if open_store(&file).map_err(closed)?.is_none() {
-            match create_new(&file) {
-                Ok(_) => {}
+        let store = match open_store(&file).map_err(closed)? {
+            Some(store) => store,
+            None => match create_new(&file) {
+                Ok(store) => store,
                 // Not over a file that got the name in the meantime.
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                    open_store(&file).map_err(closed)?;
-                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => open_store(&file)
+                    .and_then(|store| store.ok_or(ErrorKind::NotFound.into()))
+                    .map_err(closed)?,
                 Err(error) => return Err(explain(error, CANNOT_BE_STORED, &file)),
-            }
-        }
-        Ok(Self {
+            },
+        };
+        let copies = Self {
             file,
             folder,
             #[cfg(unix)]
             copies_dir,
             flush,
             names_are_flushed: AtomicBool::new(false),
-        })
+        };
+        Ok((copies, store))
     }
 
     /// Without any entries when the bytes are not a JSON object. Then they are kept.
@@ -205,7 +210,7 @@ fn open_store(path: &Path) -> io::Result<Option<File>> {
 /// Makes a file that was not there before, for the owner only.
 fn create_new(path: &Path) -> io::Result<File> {
     let mut options = File::options();
-    options.write(true).create_new(true);
+    options.read(true).write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(path)
