@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Only one copy of the app can be open at a time. A second one waits two seconds and then ends.
+- The app does not start when its saved data cannot be read or must not be written.
+
 ### Fixed
 
+- Damaged data is kept in the folder `store.copies` before the app starts fresh. Before, it was replaced by default values and lost.
 - Two quick clicks on two different toasts both count. Before, the second could undo the first.
 
 ## [1.0.0] - 2026-03-22

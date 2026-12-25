@@ -1,5 +1,6 @@
 mod achievements;
 mod commands;
+mod copies;
 mod events;
 mod models;
 mod progression;
@@ -21,7 +22,7 @@ pub struct StoreLock(pub Mutex<()>);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(StoreLock(Mutex::new(())))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -173,6 +174,24 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    // Before `run`, which makes the windows and opens the store. The store plugin
+    // takes data that it cannot read for no data, and the app then saves default
+    // values over it.
+    let checked = app
+        .path()
+        .app_data_dir()
+        .map_err(std::io::Error::other)
+        .and_then(|folder| copies::Copies::check(folder.join("store.json")));
+    match checked {
+        // Kept to the end, with its lock.
+        Ok(copies) => app.manage(copies),
+        Err(error) => {
+            eprintln!("Desktop Pet cannot start: {error}");
+            std::process::exit(1);
+        }
+    };
+    app.run(|_, _| {});
 }
