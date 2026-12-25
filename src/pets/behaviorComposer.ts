@@ -12,7 +12,6 @@ interface ComposePetBehaviorInput {
   animationBudget: AnimationBudget;
   quietModeEnabled: boolean;
   focusModeEnabled: boolean;
-  contextChilled: boolean;
 }
 
 export interface PetBehaviorComposition {
@@ -111,8 +110,7 @@ function buildAccessoryClasses(
 export function composePetBehavior(
   input: ComposePetBehaviorInput,
 ): PetBehaviorComposition {
-  const hardChill = input.focusModeEnabled || input.contextChilled;
-  const shouldChill = input.quietModeEnabled || hardChill;
+  const shouldChill = input.quietModeEnabled || input.focusModeEnabled;
 
   let motionLevel = baselineMotionLevel(input.species);
   for (const accessory of input.accessories) {
@@ -130,7 +128,8 @@ export function composePetBehavior(
   );
 
   const animationState =
-    hardChill && !shouldPreserveAnimationState(input.animationState)
+    input.focusModeEnabled &&
+    !shouldPreserveAnimationState(input.animationState)
       ? "idle"
       : input.animationState;
 
@@ -156,7 +155,7 @@ export function composePetBehavior(
           ? "species-intensity-standard"
           : "species-intensity-lively";
 
-  const postureClass = hardChill
+  const postureClass = input.focusModeEnabled
     ? input.species.behaviorProfile.chillPosture === "hover"
       ? "species-posture-hover"
       : input.species.behaviorProfile.chillPosture === "curl"
@@ -167,7 +166,7 @@ export function composePetBehavior(
   return {
     animationState,
     shouldChill,
-    shouldDim: hardChill || input.animationBudget === "low",
+    shouldDim: input.focusModeEnabled || input.animationBudget === "low",
     motionLevel,
     speciesMotionClass: `species-${input.species.idleBehavior.baseAnimation}`,
     speciesIntensityClass,

@@ -103,7 +103,7 @@ Tauri checks:
 
 For changed UI, pet packs, photo-booth output or other user-facing behavior, run relevant tests and the frontend build, then check the affected flow in the frontend preview (`npm run dev`). Check visible states, controls, layout and console errors. Browser previews and mocked tests cannot establish Tauri IPC, native window positioning, persistence or focus enforcement.
 
-When those native behaviors change, perform the relevant desktop check with `npm run tauri -- dev` on a supported test machine or disposable OS user profile. This launches an app that can persist local state and enforce focus guardrails; use isolated test data for routine verification. Pure documentation changes do not require launching either preview or app.
+When those native behaviors change, perform the relevant desktop check with `npm run tauri -- dev` on a supported test machine or disposable OS user profile. This launches an app that can persist local state; use isolated test data for routine verification. Pure documentation changes do not require launching either preview or app.
 
 ## CI Parity Policy
 

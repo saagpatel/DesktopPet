@@ -5,10 +5,16 @@ import { readLocalStorage } from "../../lib/safeStorage";
 import type { TimerPreset } from "../../lib/constants";
 import type {
   AppDiagnostics,
-  FocusGuardrailEvent,
-  FocusGuardrailsStatus,
+  NotificationEvent,
   Settings,
 } from "../../store/types";
+
+const TOAST_EVENTS: { id: NotificationEvent; label: string }[] = [
+  { id: "session_start", label: "A session starts" },
+  { id: "break_start", label: "A break starts" },
+  { id: "session_complete", label: "A session is complete" },
+  { id: "timer_idle", label: "The timer stops" },
+];
 
 export interface SettingsPanelProps {
   preset: TimerPreset;
@@ -23,25 +29,11 @@ export interface SettingsPanelProps {
   onSetQuietModeEnabled: (enabled: boolean) => void;
   onSetFocusModeEnabled: (enabled: boolean) => void;
   onSetAnimationBudget: (budget: "low" | "medium" | "high") => void;
-  onSetContextAwareChillEnabled: (enabled: boolean) => void;
-  onSetChillOnFullscreen: (enabled: boolean) => void;
-  onSetChillOnMeetings: (enabled: boolean) => void;
-  onSetChillOnHeavyTyping: (enabled: boolean) => void;
-  onSetMeetingHosts: (hosts: string[]) => void;
-  onSetHeavyTypingThresholdCpm: (threshold: number) => void;
-  onSetFocusGuardrailsEnabled: (enabled: boolean) => void;
-  onSetFocusGuardrailsWorkOnly: (enabled: boolean) => void;
-  onSetFocusAllowlist: (hosts: string[]) => void;
-  onSetFocusBlocklist: (hosts: string[]) => void;
-  onEvaluateGuardrails: (phase: string, hosts: string[]) => void;
-  onInterveneGuardrails: (phase: string, hosts: string[]) => void;
   onExportData: () => Promise<string>;
   onImportData: (rawJson: string) => Promise<string>;
   onResetData: () => Promise<string>;
   onGetDiagnostics: () => Promise<AppDiagnostics | null>;
   onRecoverPetWindow: () => Promise<string>;
-  guardrailStatus: FocusGuardrailsStatus | null;
-  guardrailEvents: FocusGuardrailEvent[];
   disabled: boolean;
 }
 
@@ -60,34 +52,17 @@ export function SettingsPanel({
   onSetQuietModeEnabled,
   onSetFocusModeEnabled,
   onSetAnimationBudget,
-  onSetContextAwareChillEnabled,
-  onSetChillOnFullscreen,
-  onSetChillOnMeetings,
-  onSetChillOnHeavyTyping,
-  onSetMeetingHosts,
-  onSetHeavyTypingThresholdCpm,
-  onSetFocusGuardrailsEnabled,
-  onSetFocusGuardrailsWorkOnly,
-  onSetFocusAllowlist,
-  onSetFocusBlocklist,
-  onEvaluateGuardrails,
-  onInterveneGuardrails,
   onExportData,
   onImportData,
   onResetData,
   onGetDiagnostics,
   onRecoverPetWindow,
-  guardrailStatus,
-  guardrailEvents,
   disabled,
 }: SettingsPanelProps) {
   const presets = Object.entries(TIMER_PRESETS) as [
     TimerPreset,
     (typeof TIMER_PRESETS)[TimerPreset],
   ][];
-  const [hostPreview, setHostPreview] = useState(
-    settings.focusBlocklist.join(", "),
-  );
   const [opsMessage, setOpsMessage] = useState<string | null>(null);
   const [opsBusy, setOpsBusy] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -95,10 +70,6 @@ export function SettingsPanel({
     null,
   );
   const importFileRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    setHostPreview(settings.focusBlocklist.join(", "));
-  }, [settings.focusBlocklist]);
 
   useEffect(() => {
     const raw = readLocalStorage("desktop-pet-tray-fallback-count");
@@ -258,29 +229,38 @@ export function SettingsPanel({
             onChange={(event) => onSetTrayBadgeEnabled(event.target.checked)}
           />
         </label>
-        <label
-          className="text-xs flex flex-col gap-1"
-          style={{ color: "var(--muted-color)" }}
+        <fieldset
+          className="flex flex-col gap-1"
+          disabled={
+            !settings.notificationsEnabled ||
+            !settings.toastNotificationsEnabled
+          }
         >
-          Toast whitelist (comma-separated event ids)
-          <input
-            className="px-2 py-1 border rounded-md text-sm"
-            style={{
-              borderColor: "var(--border-color)",
-              backgroundColor: "var(--card-bg)",
-              color: "var(--text-color)",
-            }}
-            value={settings.notificationWhitelist.join(", ")}
-            onChange={(event) =>
-              onSetNotificationWhitelist(
-                event.target.value
-                  .split(",")
-                  .map((item) => item.trim().toLowerCase())
-                  .filter(Boolean),
-              )
-            }
-          />
-        </label>
+          <legend className="text-xs" style={{ color: "var(--muted-color)" }}>
+            Show a toast when
+          </legend>
+          {TOAST_EVENTS.map(({ id, label }) => (
+            <label
+              key={id}
+              className="flex items-center justify-between gap-3 text-sm"
+            >
+              <span style={{ color: "var(--text-color)" }}>{label}</span>
+              <input
+                type="checkbox"
+                checked={settings.notificationWhitelist.includes(id)}
+                onChange={(event) =>
+                  onSetNotificationWhitelist(
+                    TOAST_EVENTS.map((one) => one.id).filter((one) =>
+                      one === id
+                        ? event.target.checked
+                        : settings.notificationWhitelist.includes(one),
+                    ),
+                  )
+                }
+              />
+            </label>
+          ))}
+        </fieldset>
         <label className="flex items-center justify-between gap-3 text-sm">
           <span style={{ color: "var(--text-color)" }}>Sound cues</span>
           <input
@@ -311,292 +291,6 @@ export function SettingsPanel({
             disabled={!settings.soundsEnabled || settings.quietModeEnabled}
           />
         </label>
-      </div>
-
-      <div
-        className="pt-2 border-t flex flex-col gap-3"
-        style={{ borderColor: "var(--border-color)" }}
-      >
-        <h3
-          className="text-sm font-medium"
-          style={{ color: "var(--muted-color)" }}
-        >
-          Context-aware Chill
-        </h3>
-        <label className="flex items-center justify-between gap-3 text-sm">
-          <span style={{ color: "var(--text-color)" }}>Enable auto chill</span>
-          <input
-            type="checkbox"
-            checked={settings.contextAwareChillEnabled}
-            onChange={(event) =>
-              onSetContextAwareChillEnabled(event.target.checked)
-            }
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 text-sm">
-          <span style={{ color: "var(--text-color)" }}>
-            Chill during fullscreen
-          </span>
-          <input
-            type="checkbox"
-            checked={settings.chillOnFullscreen}
-            onChange={(event) => onSetChillOnFullscreen(event.target.checked)}
-            disabled={!settings.contextAwareChillEnabled}
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 text-sm">
-          <span style={{ color: "var(--text-color)" }}>
-            Chill during meetings
-          </span>
-          <input
-            type="checkbox"
-            checked={settings.chillOnMeetings}
-            onChange={(event) => onSetChillOnMeetings(event.target.checked)}
-            disabled={!settings.contextAwareChillEnabled}
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 text-sm">
-          <span style={{ color: "var(--text-color)" }}>
-            Chill during heavy typing
-          </span>
-          <input
-            type="checkbox"
-            checked={settings.chillOnHeavyTyping}
-            onChange={(event) => onSetChillOnHeavyTyping(event.target.checked)}
-            disabled={!settings.contextAwareChillEnabled}
-          />
-        </label>
-        <label
-          className="text-xs flex flex-col gap-1"
-          style={{ color: "var(--muted-color)" }}
-        >
-          Meeting hosts (comma-separated)
-          <input
-            className="px-2 py-1 border rounded-md text-sm"
-            style={{
-              borderColor: "var(--border-color)",
-              backgroundColor: "var(--card-bg)",
-              color: "var(--text-color)",
-            }}
-            value={settings.meetingHosts.join(", ")}
-            onChange={(event) =>
-              onSetMeetingHosts(
-                event.target.value
-                  .split(",")
-                  .map((item) => item.trim().toLowerCase())
-                  .filter(Boolean),
-              )
-            }
-            disabled={
-              !settings.contextAwareChillEnabled || !settings.chillOnMeetings
-            }
-          />
-        </label>
-        <label
-          className="text-xs flex flex-col gap-1"
-          style={{ color: "var(--muted-color)" }}
-        >
-          Heavy typing threshold ({settings.heavyTypingThresholdCpm} chars/min)
-          <input
-            type="range"
-            min={80}
-            max={420}
-            step={10}
-            value={settings.heavyTypingThresholdCpm}
-            onChange={(event) =>
-              onSetHeavyTypingThresholdCpm(Number(event.target.value))
-            }
-            disabled={
-              !settings.contextAwareChillEnabled || !settings.chillOnHeavyTyping
-            }
-          />
-        </label>
-      </div>
-
-      <div
-        className="pt-2 border-t flex flex-col gap-3"
-        style={{ borderColor: "var(--border-color)" }}
-      >
-        <h3
-          className="text-sm font-medium"
-          style={{ color: "var(--muted-color)" }}
-        >
-          Focus Guardrails
-        </h3>
-        <label className="flex items-center justify-between gap-3 text-sm">
-          <span style={{ color: "var(--text-color)" }}>Enable guardrails</span>
-          <input
-            type="checkbox"
-            checked={settings.focusGuardrailsEnabled}
-            onChange={(event) =>
-              onSetFocusGuardrailsEnabled(event.target.checked)
-            }
-          />
-        </label>
-        <label className="flex items-center justify-between gap-3 text-sm">
-          <span style={{ color: "var(--text-color)" }}>
-            Only during work sessions
-          </span>
-          <input
-            type="checkbox"
-            checked={settings.focusGuardrailsWorkOnly}
-            onChange={(event) =>
-              onSetFocusGuardrailsWorkOnly(event.target.checked)
-            }
-            disabled={!settings.focusGuardrailsEnabled}
-          />
-        </label>
-        <label
-          className="text-xs flex flex-col gap-1"
-          style={{ color: "var(--muted-color)" }}
-        >
-          Allowed hosts (comma-separated)
-          <textarea
-            rows={2}
-            className="px-2 py-1 border rounded-md text-sm"
-            style={{
-              borderColor: "var(--border-color)",
-              backgroundColor: "var(--card-bg)",
-              color: "var(--text-color)",
-            }}
-            value={settings.focusAllowlist.join(", ")}
-            onChange={(event) =>
-              onSetFocusAllowlist(
-                event.target.value
-                  .split(",")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-              )
-            }
-            disabled={!settings.focusGuardrailsEnabled}
-          />
-        </label>
-        <label
-          className="text-xs flex flex-col gap-1"
-          style={{ color: "var(--muted-color)" }}
-        >
-          Blocked hosts (comma-separated)
-          <textarea
-            rows={2}
-            className="px-2 py-1 border rounded-md text-sm"
-            style={{
-              borderColor: "var(--border-color)",
-              backgroundColor: "var(--card-bg)",
-              color: "var(--text-color)",
-            }}
-            value={settings.focusBlocklist.join(", ")}
-            onChange={(event) =>
-              onSetFocusBlocklist(
-                event.target.value
-                  .split(",")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-              )
-            }
-            disabled={!settings.focusGuardrailsEnabled}
-          />
-        </label>
-        <label
-          className="text-xs flex flex-col gap-1"
-          style={{ color: "var(--muted-color)" }}
-        >
-          Host check preview (comma-separated)
-          <input
-            className="px-2 py-1 border rounded-md text-sm"
-            style={{
-              borderColor: "var(--border-color)",
-              backgroundColor: "var(--card-bg)",
-              color: "var(--text-color)",
-            }}
-            value={hostPreview}
-            onChange={(event) => setHostPreview(event.target.value)}
-            disabled={!settings.focusGuardrailsEnabled}
-          />
-        </label>
-        <div className="flex gap-2">
-          <button
-            className="px-2 py-1 rounded-md text-xs text-white disabled:opacity-40"
-            style={{ backgroundColor: "var(--accent-color)" }}
-            disabled={!settings.focusGuardrailsEnabled}
-            onClick={() =>
-              onEvaluateGuardrails(
-                "work",
-                hostPreview
-                  .split(",")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-              )
-            }
-          >
-            Evaluate
-          </button>
-          <button
-            className="px-2 py-1 rounded-md text-xs text-white disabled:opacity-40"
-            style={{
-              backgroundColor:
-                "color-mix(in srgb, var(--accent-color) 60%, #f59e0b)",
-            }}
-            disabled={!settings.focusGuardrailsEnabled}
-            onClick={() =>
-              onInterveneGuardrails(
-                "work",
-                hostPreview
-                  .split(",")
-                  .map((item) => item.trim())
-                  .filter(Boolean),
-              )
-            }
-          >
-            Intervene
-          </button>
-        </div>
-        {guardrailStatus && (
-          <div
-            className="text-xs border rounded-md px-2 py-1"
-            style={{
-              color: "var(--text-color)",
-              backgroundColor:
-                "color-mix(in srgb, var(--accent-soft) 20%, var(--card-bg))",
-              borderColor: "var(--border-color)",
-            }}
-          >
-            <div>{guardrailStatus.message}</div>
-            <div>
-              level: {guardrailStatus.nudgeLevel} • action:{" "}
-              {guardrailStatus.recommendedAction}
-            </div>
-          </div>
-        )}
-        {guardrailEvents.length > 0 && (
-          <div className="flex flex-col gap-1">
-            <div
-              className="text-xs font-medium"
-              style={{ color: "var(--muted-color)" }}
-            >
-              Recent interventions
-            </div>
-            {guardrailEvents.slice(0, 5).map((event) => (
-              <div
-                key={event.id}
-                className="text-[11px] px-2 py-1 border rounded-md"
-                style={{
-                  color: "var(--text-color)",
-                  borderColor: "var(--border-color)",
-                  backgroundColor: "var(--card-bg)",
-                }}
-              >
-                <div className="capitalize">
-                  {event.phase} • {event.nudgeLevel} •{" "}
-                  {event.recommendedAction.replace("_", " ")}
-                </div>
-                <div style={{ color: "var(--muted-color)" }}>
-                  {new Date(event.createdAt).toLocaleTimeString()} •{" "}
-                  {event.matchedBlocklist.join(", ") || "no host details"}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       <div

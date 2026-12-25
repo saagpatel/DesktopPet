@@ -5,7 +5,6 @@ export const EVENT_SETTINGS_CHANGED = "settings-changed";
 export const EVENT_TIMER_RUNTIME_CHANGED = "timer-runtime-changed";
 export const EVENT_PROFILE_CHANGED = "profile-changed";
 export const EVENT_ANALYTICS_CHANGED = "analytics-changed";
-export const EVENT_FOCUS_GUARDRAILS_ALERT = "focus-guardrails-alert";
 
 export const EVENT_TRAY_TIMER_START = "tray-timer-start";
 export const EVENT_TRAY_TIMER_PAUSE = "tray-timer-pause";

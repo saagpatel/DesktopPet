@@ -1,7 +1,6 @@
 pub mod achievements;
 pub mod coins;
 pub mod customization;
-pub mod focus_guardrails;
 pub mod goals;
 pub mod maintenance;
 pub mod pet;

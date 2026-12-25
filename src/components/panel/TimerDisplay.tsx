@@ -6,7 +6,6 @@ interface Props {
   totalSeconds: number;
   sessionsCompleted: number;
   paused: boolean;
-  guardrailMessage?: string | null;
   onStart: () => void;
   onPause: () => void;
   onResume: () => void;
@@ -19,7 +18,6 @@ export function TimerDisplay({
   totalSeconds,
   sessionsCompleted,
   paused,
-  guardrailMessage,
   onStart,
   onPause,
   onResume,
@@ -154,19 +152,6 @@ export function TimerDisplay({
           {sessionsCompleted}
         </span>
       </div>
-      {guardrailMessage && (
-        <div
-          className="text-xs px-2 py-1 rounded-md text-center border"
-          style={{
-            color: "color-mix(in srgb, var(--accent-color) 55%, #92400e)",
-            backgroundColor:
-              "color-mix(in srgb, var(--accent-soft) 40%, #fef3c7)",
-            borderColor: "color-mix(in srgb, var(--accent-color) 25%, #f59e0b)",
-          }}
-        >
-          {guardrailMessage}
-        </div>
-      )}
     </div>
   );
 }

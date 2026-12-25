@@ -12,7 +12,6 @@ DesktopPet is a Tauri-powered desktop companion that floats above your windows a
 - **Pomodoro integration** — 15/5, 25/5, and 50/10 presets with XP and coin rewards on completion
 - **Pet progression** — evolution stages, care stats, personality state, and 20 unlockable achievements
 - **Shop + quests** — accessory catalog, rolling events, and active quests with completion rewards
-- **Focus guardrails** — explicit evaluation of supplied host observations against allowlists and blocklists
 - **Customization** — skins, scenes, themes, saved loadouts, and a photo booth for shareable pet cards
 
 ## Quick Start
@@ -64,7 +63,6 @@ Run `make check` for the repository checks. Run `npm run security:scan` separate
 
 ### Known risks
 
-- Focus guardrails evaluate only hosts explicitly provided by the application. The desktop app does not detect activity in other apps or browsers.
 - Transparent, always-on-top windows can vary across desktop environments and need platform-specific manual verification.
 - Backup imports replace local application state after schema validation; keep a separate backup before importing important data.
 
@@ -76,7 +74,7 @@ Run `make check` for the repository checks. Run `npm run security:scan` separate
 
 ## Architecture
 
-Two Tauri windows — a transparent always-on-top pet overlay (`pet.html`) and a controls panel (`panel.html`) — communicate via Tauri commands and events. The React Pomodoro hook runs the countdown; the Rust backend persists timer runtime, evaluates focus guardrails, and stores app state in `store.json` through the Tauri store plugin. Pet state and quest logic are managed by Rust commands and exposed through React hooks via commands and events. The shop catalog is defined in both TypeScript constants and Rust commands; purchases are handled in Rust.
+Two Tauri windows — a transparent always-on-top pet overlay (`pet.html`) and a controls panel (`panel.html`) — communicate via Tauri commands and events. The React Pomodoro hook runs the countdown; the Rust backend persists timer runtime and stores app state in `store.json` through the Tauri store plugin. Pet state and quest logic are managed by Rust commands and exposed through React hooks via commands and events. The shop catalog is defined in both TypeScript constants and Rust commands; purchases are handled in Rust.
 
 ## License
 

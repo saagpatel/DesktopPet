@@ -10,12 +10,30 @@
     "blinkIntervalMs": [4200, 7600]
   },
   "interactionVerbs": [
-    { "id": "pet", "label": "Scritch" },
-    { "id": "feed", "label": "Treat" },
-    { "id": "play", "label": "Feather" },
-    { "id": "nap", "label": "Curl up" },
-    { "id": "clean", "label": "Brush" },
-    { "id": "train", "label": "Trick" }
+    {
+      "id": "pet",
+      "label": "Scritch"
+    },
+    {
+      "id": "feed",
+      "label": "Treat"
+    },
+    {
+      "id": "play",
+      "label": "Feather"
+    },
+    {
+      "id": "nap",
+      "label": "Curl up"
+    },
+    {
+      "id": "clean",
+      "label": "Brush"
+    },
+    {
+      "id": "train",
+      "label": "Trick"
+    }
   ],
   "behaviorProfile": {
     "motionBias": "calm",
@@ -24,9 +42,47 @@
   },
   "stageSpriteFiles": ["cat-stage-0.svg", "cat-stage-1.svg", "cat-stage-2.svg"],
   "accessoryAnchors": {
-    "head": { "x": 100, "y": 34 },
-    "neck": { "x": 100, "y": 114 },
-    "left": { "x": 52, "y": 120 },
-    "right": { "x": 148, "y": 120 }
-  }
+    "head": {
+      "x": 100,
+      "y": 34
+    },
+    "neck": {
+      "x": 100,
+      "y": 114
+    },
+    "left": {
+      "x": 52,
+      "y": 120
+    },
+    "right": {
+      "x": 148,
+      "y": 120
+    }
+  },
+  "stageEyes": [
+    {
+      "left": 80,
+      "right": 120,
+      "y": 102,
+      "rx": 11,
+      "ry": 11,
+      "lid": "#f6cfa1"
+    },
+    {
+      "left": 82,
+      "right": 118,
+      "y": 72,
+      "rx": 11,
+      "ry": 12,
+      "lid": "#f6d0a3"
+    },
+    {
+      "left": 82,
+      "right": 118,
+      "y": 70,
+      "rx": 11.5,
+      "ry": 12,
+      "lid": "#f3c586"
+    }
+  ]
 }

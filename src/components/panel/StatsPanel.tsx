@@ -6,11 +6,6 @@ interface Props {
 }
 
 export function StatsPanel({ progress, summaries }: Props) {
-  const totalGuardrails = summaries.reduce(
-    (acc, item) => acc + item.guardrailsInterventions,
-    0,
-  );
-
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-2">
@@ -20,7 +15,6 @@ export function StatsPanel({ progress, summaries }: Props) {
         <StatCard label="Longest" value={`${progress.longestStreak} days`} />
         <StatCard label="Sessions" value={`${progress.totalSessions}`} />
         <StatCard label="Focus" value={`${progress.totalFocusMinutes} min`} />
-        <StatCard label="Guardrails" value={`${totalGuardrails}`} />
       </div>
 
       <div className="flex flex-col gap-2">
@@ -61,7 +55,6 @@ export function StatsPanel({ progress, summaries }: Props) {
                   <span>{summary.tasksCompleted} tasks</span>
                   <span>{summary.goalsCompleted} goals</span>
                   <span>{summary.coinsEarned} coins</span>
-                  <span>{summary.guardrailsInterventions} guardrails</span>
                 </div>
               </div>
             ))}

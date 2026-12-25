@@ -177,13 +177,3 @@ pub fn record_goal_completion(app: &AppHandle) -> Result<(), String> {
 
     Ok(())
 }
-
-pub fn record_guardrail_intervention(app: &AppHandle, nudge_level: &str) -> Result<(), String> {
-    mutate_today_summary(app, |summary| {
-        summary.guardrails_interventions = summary.guardrails_interventions.saturating_add(1);
-        if nudge_level == "high" {
-            summary.high_nudges = summary.high_nudges.saturating_add(1);
-        }
-    })?;
-    Ok(())
-}

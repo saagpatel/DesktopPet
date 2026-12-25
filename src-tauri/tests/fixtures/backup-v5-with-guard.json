@@ -1,0 +1,191 @@
+{
+  "format": "desktop-pet-backup",
+  "schemaVersion": 5,
+  "exportedAt": "2026-11-20T18:30:00+00:00",
+  "pet": {
+    "currentStage": 2,
+    "animationState": "idle",
+    "accessories": ["party_hat", "scarf"],
+    "ownedAccessories": ["party_hat", "scarf", "sunglasses"],
+    "totalPomodoros": 41,
+    "speciesId": "penguin",
+    "evolutionThresholds": [0, 5, 15],
+    "mood": "content",
+    "energy": 63,
+    "hunger": 35,
+    "cleanliness": 71,
+    "affection": 88,
+    "personality": "playful",
+    "evolutionPath": "focused",
+    "skin": "plush",
+    "scene": "cozy_room",
+    "lastInteraction": "pet",
+    "lastCareUpdateAt": "2026-11-20T17:00:00+00:00"
+  },
+  "coins": {
+    "total": 420,
+    "spent": 135
+  },
+  "tasks": [
+    {
+      "id": "t1",
+      "title": "Water the plants",
+      "completed": true,
+      "rewardClaimed": true,
+      "createdAt": "2026-11-19T16:00:00+00:00"
+    },
+    {
+      "id": "t2",
+      "title": "Zweite Aufgabe ✓",
+      "completed": false,
+      "rewardClaimed": false,
+      "createdAt": "2026-11-20T16:00:00+00:00"
+    }
+  ],
+  "goals": [
+    {
+      "id": "g1",
+      "description": "Finish 3 sessions",
+      "target": 3,
+      "progress": 2,
+      "date": "2026-11-20"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "s1",
+      "startedAt": "2026-11-20T16:00:00+00:00",
+      "completedAt": "2026-11-20T16:25:00+00:00",
+      "workDuration": 1500,
+      "breakDuration": 300
+    },
+    {
+      "id": "s2",
+      "startedAt": "2026-11-20T17:00:00+00:00",
+      "completedAt": null,
+      "workDuration": 1500,
+      "breakDuration": 300
+    }
+  ],
+  "settings": {
+    "timerPreset": "long",
+    "notificationsEnabled": true,
+    "toastNotificationsEnabled": true,
+    "trayBadgeEnabled": false,
+    "notificationWhitelist": ["session_complete", "guardrail_alert"],
+    "soundsEnabled": true,
+    "soundVolume": 0.5,
+    "quietModeEnabled": false,
+    "focusModeEnabled": true,
+    "animationBudget": "high",
+    "contextAwareChillEnabled": true,
+    "chillOnFullscreen": true,
+    "chillOnMeetings": false,
+    "chillOnHeavyTyping": true,
+    "meetingHosts": ["meet.example.test"],
+    "heavyTypingThresholdCpm": 260,
+    "enabledSeasonalPacks": ["spring-blossom"],
+    "validatedSpeciesPacks": ["penguin", "cat"],
+    "uiTheme": "dusk",
+    "petSkin": "plush",
+    "petScene": "cozy_room",
+    "focusGuardrailsEnabled": true,
+    "focusGuardrailsWorkOnly": false,
+    "focusAllowlist": ["docs.example.test"],
+    "focusBlocklist": ["video.example.test"]
+  },
+  "timerRuntime": {
+    "phase": "idle",
+    "secondsLeft": 3000,
+    "totalSeconds": 3000,
+    "paused": false,
+    "sessionId": null,
+    "sessionsCompleted": 2,
+    "preset": "long",
+    "lastUpdatedAt": "2026-11-20T17:30:00+00:00"
+  },
+  "progress": {
+    "xpTotal": 1840,
+    "level": 7,
+    "streakDays": 12,
+    "longestStreak": 19,
+    "lastActiveDate": "2026-11-20",
+    "totalSessions": 41,
+    "totalFocusMinutes": 1025,
+    "totalTasksCompleted": 23
+  },
+  "summaries": [
+    {
+      "date": "2026-11-20",
+      "sessionsCompleted": 2,
+      "focusMinutes": 50,
+      "tasksCompleted": 1,
+      "goalsCompleted": 0,
+      "coinsEarned": 20,
+      "xpEarned": 80,
+      "guardrailsInterventions": 3,
+      "highNudges": 1
+    }
+  ],
+  "customizationLoadouts": [
+    {
+      "name": "Evening",
+      "uiTheme": "dusk",
+      "petSkin": "plush",
+      "petScene": "cozy_room",
+      "accessories": ["scarf"]
+    }
+  ],
+  "petEvents": [
+    {
+      "id": "e1",
+      "kind": "found_coin",
+      "description": "Found a coin",
+      "createdAt": "2026-11-20T15:00:00+00:00",
+      "resolved": true
+    }
+  ],
+  "petActiveQuest": {
+    "id": "q1",
+    "kind": "focus_sessions",
+    "title": "Steady hands",
+    "description": "Finish 2 sessions",
+    "targetSessions": 2,
+    "completedSessions": 1,
+    "rewardCoins": 15,
+    "createdAt": "2026-11-20T15:10:00+00:00"
+  },
+  "focusGuardrailEvents": [
+    {
+      "id": "n1",
+      "phase": "work",
+      "hosts": ["video.example.test"],
+      "matchedBlocklist": ["video.example.test"],
+      "nudgeLevel": "high",
+      "recommendedAction": "pause_session",
+      "createdAt": "2026-11-20T16:10:00+00:00"
+    }
+  ],
+  "achievementState": {
+    "achievements": [
+      {
+        "id": "a1",
+        "category": "focus",
+        "title": "First session",
+        "description": "Finish one session",
+        "icon": "star",
+        "unlockedAt": "2026-10-01T16:00:00+00:00",
+        "progress": 1,
+        "target": 1,
+        "hidden": false
+      }
+    ],
+    "totalUnlocked": 1,
+    "lastUnlockedId": "a1"
+  },
+  "questRecentFocus": 3,
+  "questRecentCare": 2,
+  "questLastKind": "care",
+  "questLastRollAt": "2026-11-20T15:10:00+00:00",
+  "breakEvents": ["2026-11-20T16:25:00+00:00"]
+}

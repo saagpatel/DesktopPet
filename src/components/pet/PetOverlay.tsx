@@ -4,7 +4,6 @@ import {
   EVENT_PET_STATE_CHANGED,
   EVENT_SETTINGS_CHANGED,
 } from "../../lib/events";
-import { listenForChillSignals } from "../../lib/chill";
 import { repairPetWindowPosition } from "../../lib/petWindow";
 import {
   invokeMaybe,
@@ -38,20 +37,12 @@ export function PetOverlay() {
     lastCareUpdateAt: new Date().toISOString(),
   });
   const [settings, setSettings] = useState<
-    Pick<
-      Settings,
-      | "animationBudget"
-      | "contextAwareChillEnabled"
-      | "focusModeEnabled"
-      | "quietModeEnabled"
-    >
+    Pick<Settings, "animationBudget" | "focusModeEnabled" | "quietModeEnabled">
   >({
     animationBudget: "medium",
-    contextAwareChillEnabled: true,
     focusModeEnabled: false,
     quietModeEnabled: true,
   });
-  const [isContextChilled, setIsContextChilled] = useState(false);
   const [animOverride, setAnimOverride] = useState<
     PetState["animationState"] | null
   >(null);
@@ -106,31 +97,20 @@ export function PetOverlay() {
       notificationsEnabled: true,
       toastNotificationsEnabled: false,
       trayBadgeEnabled: true,
-      notificationWhitelist: ["session_complete", "guardrail_alert"],
+      notificationWhitelist: ["session_complete"],
       soundsEnabled: false,
       soundVolume: 0.7,
       quietModeEnabled: true,
       focusModeEnabled: false,
       animationBudget: "medium",
-      contextAwareChillEnabled: true,
-      chillOnFullscreen: true,
-      chillOnMeetings: true,
-      chillOnHeavyTyping: true,
-      meetingHosts: ["zoom.us", "meet.google.com", "teams.microsoft.com"],
-      heavyTypingThresholdCpm: 220,
       enabledSeasonalPacks: [],
       validatedSpeciesPacks: ["penguin"],
       uiTheme: "sunrise",
       petSkin: "classic",
       petScene: "meadow",
-      focusGuardrailsEnabled: false,
-      focusGuardrailsWorkOnly: true,
-      focusAllowlist: [],
-      focusBlocklist: [],
     }).then((loaded) =>
       setSettings({
         animationBudget: loaded.animationBudget,
-        contextAwareChillEnabled: loaded.contextAwareChillEnabled,
         focusModeEnabled: loaded.focusModeEnabled,
         quietModeEnabled: loaded.quietModeEnabled,
       }),
@@ -141,7 +121,6 @@ export function PetOverlay() {
     listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
       setSettings({
         animationBudget: event.payload.animationBudget,
-        contextAwareChillEnabled: event.payload.contextAwareChillEnabled,
         focusModeEnabled: event.payload.focusModeEnabled,
         quietModeEnabled: event.payload.quietModeEnabled,
       });
@@ -157,17 +136,6 @@ export function PetOverlay() {
       cancelled = true;
       unlisten();
     };
-  }, []);
-
-  useEffect(() => {
-    return listenForChillSignals((signals) => {
-      setIsContextChilled(
-        signals.fullscreen ||
-          signals.heavyTyping ||
-          signals.meeting ||
-          signals.focusMode,
-      );
-    });
   }, []);
 
   useEffect(() => {
@@ -212,7 +180,6 @@ export function PetOverlay() {
   }, []);
 
   const species = getSpeciesPackById(pet.speciesId);
-  const contextChilled = settings.contextAwareChillEnabled && isContextChilled;
   const composedBehavior = composePetBehavior({
     species,
     accessories: pet.accessories,
@@ -221,7 +188,6 @@ export function PetOverlay() {
     animationBudget: settings.animationBudget,
     quietModeEnabled: settings.quietModeEnabled,
     focusModeEnabled: settings.focusModeEnabled,
-    contextChilled,
   });
 
   const handleClick = useCallback(() => {

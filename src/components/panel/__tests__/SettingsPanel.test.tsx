@@ -1,5 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsPanel } from "../SettingsPanel";
 import type { SettingsPanelProps } from "../SettingsPanel";
@@ -10,27 +17,17 @@ const baseSettings: Settings = {
   notificationsEnabled: true,
   toastNotificationsEnabled: false,
   trayBadgeEnabled: true,
-  notificationWhitelist: ["session_complete", "guardrail_alert"],
+  notificationWhitelist: ["session_complete"],
   soundsEnabled: true,
   soundVolume: 0.7,
   quietModeEnabled: true,
   focusModeEnabled: false,
   animationBudget: "medium",
-  contextAwareChillEnabled: true,
-  chillOnFullscreen: true,
-  chillOnMeetings: true,
-  chillOnHeavyTyping: true,
-  meetingHosts: ["zoom.us", "meet.google.com", "teams.microsoft.com"],
-  heavyTypingThresholdCpm: 220,
   enabledSeasonalPacks: [],
   validatedSpeciesPacks: ["penguin"],
   uiTheme: "sunrise",
   petSkin: "classic",
   petScene: "meadow",
-  focusGuardrailsEnabled: false,
-  focusGuardrailsWorkOnly: true,
-  focusAllowlist: [],
-  focusBlocklist: [],
 };
 
 function createProps(
@@ -49,25 +46,11 @@ function createProps(
     onSetQuietModeEnabled: vi.fn(),
     onSetFocusModeEnabled: vi.fn(),
     onSetAnimationBudget: vi.fn(),
-    onSetContextAwareChillEnabled: vi.fn(),
-    onSetChillOnFullscreen: vi.fn(),
-    onSetChillOnMeetings: vi.fn(),
-    onSetChillOnHeavyTyping: vi.fn(),
-    onSetMeetingHosts: vi.fn(),
-    onSetHeavyTypingThresholdCpm: vi.fn(),
-    onSetFocusGuardrailsEnabled: vi.fn(),
-    onSetFocusGuardrailsWorkOnly: vi.fn(),
-    onSetFocusAllowlist: vi.fn(),
-    onSetFocusBlocklist: vi.fn(),
-    onEvaluateGuardrails: vi.fn(),
-    onInterveneGuardrails: vi.fn(),
     onExportData: vi.fn(async () => "Backup exported"),
     onImportData: vi.fn(async () => "Import complete"),
     onResetData: vi.fn(async () => "Reset complete"),
     onGetDiagnostics: vi.fn(async () => null),
     onRecoverPetWindow: vi.fn(async () => "Pet moved back on screen"),
-    guardrailStatus: null,
-    guardrailEvents: [],
     disabled: false,
     ...overrides,
   };
@@ -173,7 +156,6 @@ describe("SettingsPanel data operations", () => {
       tasksCount: 1,
       sessionsCount: 2,
       summariesCount: 3,
-      guardrailEventsCount: 0,
       hasActiveQuest: false,
     };
 
@@ -206,7 +188,6 @@ describe("SettingsPanel data operations", () => {
       tasksCount: 0,
       sessionsCount: 0,
       summariesCount: 0,
-      guardrailEventsCount: 0,
       hasActiveQuest: false,
     };
 
@@ -228,6 +209,19 @@ describe("SettingsPanel data operations", () => {
     expect(document.execCommand).toHaveBeenCalledWith("copy");
   });
 
+  it("offers one focus switch and none of the retired detectors", async () => {
+    const user = userEvent.setup();
+    const props = createProps();
+    render(<SettingsPanel {...props} />);
+
+    await user.click(screen.getByRole("checkbox", { name: "Focus mode" }));
+    expect(props.onSetFocusModeEnabled).toHaveBeenCalledWith(true);
+    expect(screen.getAllByText(/focus/i)).toHaveLength(1);
+    expect(
+      screen.queryByText(/guardrail|chill|meeting|typing|hosts/i),
+    ).not.toBeInTheDocument();
+  });
+
   it("runs pet recovery from settings", async () => {
     const user = userEvent.setup();
     const props = createProps();
@@ -239,5 +233,56 @@ describe("SettingsPanel data operations", () => {
 
     expect(props.onRecoverPetWindow).toHaveBeenCalledTimes(1);
     await screen.findByText("Pet moved back on screen");
+  });
+});
+
+describe("SettingsPanel toasts", () => {
+  function Live({ whitelist }: { whitelist: string[] }) {
+    const [events, setEvents] = useState(whitelist);
+    return (
+      <SettingsPanel
+        {...createProps({
+          settings: {
+            ...baseSettings,
+            toastNotificationsEnabled: true,
+            notificationWhitelist: events,
+          },
+          onSetNotificationWhitelist: (next) => {
+            saved.push(next);
+            setEvents(next);
+          },
+        })}
+      />
+    );
+  }
+  let saved: string[][] = [];
+  beforeEach(() => {
+    saved = [];
+  });
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+
+  it("clears the last event and picks others again", async () => {
+    const user = userEvent.setup();
+    render(<Live whitelist={["session_complete"]} />);
+    expect(box("A session is complete")).toBeChecked();
+
+    await user.click(box("A session is complete"));
+    await user.click(box("The timer stops"));
+    await user.click(box("A break starts"));
+
+    expect(saved).toEqual([[], ["timer_idle"], ["break_start", "timer_idle"]]);
+    expect(box("A session is complete")).not.toBeChecked();
+    expect(box("A break starts")).toBeChecked();
+  });
+
+  it("offers every event once, by name, in one group", () => {
+    render(<Live whitelist={[]} />);
+    const group = screen.getByRole("group", { name: "Show a toast when" });
+    expect(within(group).getAllByRole("checkbox")).toHaveLength(4);
+  });
+
+  it("cannot be changed while toasts are off", () => {
+    render(<SettingsPanel {...createProps()} />);
+    expect(box("A session is complete")).toBeDisabled();
   });
 });

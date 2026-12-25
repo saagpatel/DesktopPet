@@ -139,21 +139,11 @@ pub struct Settings {
     pub quiet_mode_enabled: bool,
     pub focus_mode_enabled: bool,
     pub animation_budget: String,
-    pub context_aware_chill_enabled: bool,
-    pub chill_on_fullscreen: bool,
-    pub chill_on_meetings: bool,
-    pub chill_on_heavy_typing: bool,
-    pub meeting_hosts: Vec<String>,
-    pub heavy_typing_threshold_cpm: u32,
     pub enabled_seasonal_packs: Vec<String>,
     pub validated_species_packs: Vec<String>,
     pub ui_theme: String,
     pub pet_skin: String,
     pub pet_scene: String,
-    pub focus_guardrails_enabled: bool,
-    pub focus_guardrails_work_only: bool,
-    pub focus_allowlist: Vec<String>,
-    pub focus_blocklist: Vec<String>,
 }
 
 impl Default for Settings {
@@ -163,34 +153,17 @@ impl Default for Settings {
             notifications_enabled: true,
             toast_notifications_enabled: false,
             tray_badge_enabled: true,
-            notification_whitelist: vec![
-                "session_complete".to_string(),
-                "guardrail_alert".to_string(),
-            ],
+            notification_whitelist: vec!["session_complete".to_string()],
             sounds_enabled: false,
             sound_volume: 0.7,
             quiet_mode_enabled: true,
             focus_mode_enabled: false,
             animation_budget: "medium".to_string(),
-            context_aware_chill_enabled: true,
-            chill_on_fullscreen: true,
-            chill_on_meetings: true,
-            chill_on_heavy_typing: true,
-            meeting_hosts: vec![
-                "zoom.us".to_string(),
-                "meet.google.com".to_string(),
-                "teams.microsoft.com".to_string(),
-            ],
-            heavy_typing_threshold_cpm: 220,
             enabled_seasonal_packs: vec![],
             validated_species_packs: vec!["penguin".to_string()],
             ui_theme: "sunrise".to_string(),
             pet_skin: "classic".to_string(),
             pet_scene: "meadow".to_string(),
-            focus_guardrails_enabled: false,
-            focus_guardrails_work_only: true,
-            focus_allowlist: vec![],
-            focus_blocklist: vec![],
         }
     }
 }
@@ -208,21 +181,11 @@ pub struct SettingsPatch {
     pub quiet_mode_enabled: Option<bool>,
     pub focus_mode_enabled: Option<bool>,
     pub animation_budget: Option<String>,
-    pub context_aware_chill_enabled: Option<bool>,
-    pub chill_on_fullscreen: Option<bool>,
-    pub chill_on_meetings: Option<bool>,
-    pub chill_on_heavy_typing: Option<bool>,
-    pub meeting_hosts: Option<Vec<String>>,
-    pub heavy_typing_threshold_cpm: Option<u32>,
     pub enabled_seasonal_packs: Option<Vec<String>>,
     pub validated_species_packs: Option<Vec<String>>,
     pub ui_theme: Option<String>,
     pub pet_skin: Option<String>,
     pub pet_scene: Option<String>,
-    pub focus_guardrails_enabled: Option<bool>,
-    pub focus_guardrails_work_only: Option<bool>,
-    pub focus_allowlist: Option<Vec<String>>,
-    pub focus_blocklist: Option<Vec<String>>,
 }
 
 impl SettingsPatch {
@@ -257,24 +220,6 @@ impl SettingsPatch {
         if let Some(animation_budget) = self.animation_budget {
             settings.animation_budget = animation_budget;
         }
-        if let Some(context_aware_chill_enabled) = self.context_aware_chill_enabled {
-            settings.context_aware_chill_enabled = context_aware_chill_enabled;
-        }
-        if let Some(chill_on_fullscreen) = self.chill_on_fullscreen {
-            settings.chill_on_fullscreen = chill_on_fullscreen;
-        }
-        if let Some(chill_on_meetings) = self.chill_on_meetings {
-            settings.chill_on_meetings = chill_on_meetings;
-        }
-        if let Some(chill_on_heavy_typing) = self.chill_on_heavy_typing {
-            settings.chill_on_heavy_typing = chill_on_heavy_typing;
-        }
-        if let Some(meeting_hosts) = self.meeting_hosts {
-            settings.meeting_hosts = meeting_hosts;
-        }
-        if let Some(heavy_typing_threshold_cpm) = self.heavy_typing_threshold_cpm {
-            settings.heavy_typing_threshold_cpm = heavy_typing_threshold_cpm;
-        }
         if let Some(enabled_seasonal_packs) = self.enabled_seasonal_packs {
             settings.enabled_seasonal_packs = enabled_seasonal_packs;
         }
@@ -289,18 +234,6 @@ impl SettingsPatch {
         }
         if let Some(pet_scene) = self.pet_scene {
             settings.pet_scene = pet_scene;
-        }
-        if let Some(enabled) = self.focus_guardrails_enabled {
-            settings.focus_guardrails_enabled = enabled;
-        }
-        if let Some(work_only) = self.focus_guardrails_work_only {
-            settings.focus_guardrails_work_only = work_only;
-        }
-        if let Some(allowlist) = self.focus_allowlist {
-            settings.focus_allowlist = allowlist;
-        }
-        if let Some(blocklist) = self.focus_blocklist {
-            settings.focus_blocklist = blocklist;
         }
     }
 }
@@ -372,8 +305,6 @@ pub struct DailySummary {
     pub goals_completed: u32,
     pub coins_earned: u32,
     pub xp_earned: u32,
-    pub guardrails_interventions: u32,
-    pub high_nudges: u32,
 }
 
 impl Default for DailySummary {
@@ -386,8 +317,6 @@ impl Default for DailySummary {
             goals_completed: 0,
             coins_earned: 0,
             xp_earned: 0,
-            guardrails_interventions: 0,
-            high_nudges: 0,
         }
     }
 }
@@ -400,32 +329,6 @@ pub struct CustomizationLoadout {
     pub pet_skin: String,
     pub pet_scene: String,
     pub accessories: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FocusGuardrailsStatus {
-    pub enabled: bool,
-    pub active: bool,
-    pub phase: String,
-    pub matched_blocklist: Vec<String>,
-    pub matched_allowlist: Vec<String>,
-    pub blocked_hosts_count: u32,
-    pub nudge_level: String,
-    pub recommended_action: String,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FocusGuardrailEvent {
-    pub id: String,
-    pub phase: String,
-    pub hosts: Vec<String>,
-    pub matched_blocklist: Vec<String>,
-    pub nudge_level: String,
-    pub recommended_action: String,
-    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -447,7 +350,10 @@ pub struct AppSnapshot {
     pub customization_loadouts: Vec<CustomizationLoadout>,
     pub pet_events: Vec<PetEvent>,
     pub pet_active_quest: Option<PetQuest>,
-    pub focus_guardrail_events: Vec<FocusGuardrailEvent>,
+    /// Always written empty. Earlier versions refuse a backup without this list,
+    /// and older backups may still have a website guard's history in it.
+    #[serde(default)]
+    pub focus_guardrail_events: Vec<serde_json::Value>,
     #[serde(default)]
     pub achievement_state: AchievementState,
     #[serde(default)]
@@ -503,7 +409,6 @@ pub struct AppDiagnostics {
     pub tasks_count: u32,
     pub sessions_count: u32,
     pub summaries_count: u32,
-    pub guardrail_events_count: u32,
     pub has_active_quest: bool,
 }
 
@@ -859,7 +764,6 @@ mod tests {
         assert!(s.quiet_mode_enabled);
         assert!(!s.focus_mode_enabled);
         assert_eq!(s.animation_budget, "medium");
-        assert_eq!(s.heavy_typing_threshold_cpm, 220);
         assert!(s.enabled_seasonal_packs.is_empty());
         assert_eq!(s.validated_species_packs, vec!["penguin".to_string()]);
         assert_eq!(s.ui_theme, "sunrise");
@@ -880,15 +784,11 @@ mod tests {
         assert!(json.get("quietModeEnabled").is_some());
         assert!(json.get("focusModeEnabled").is_some());
         assert!(json.get("animationBudget").is_some());
-        assert!(json.get("contextAwareChillEnabled").is_some());
-        assert!(json.get("meetingHosts").is_some());
         assert!(json.get("enabledSeasonalPacks").is_some());
         assert!(json.get("validatedSpeciesPacks").is_some());
         assert!(json.get("uiTheme").is_some());
         assert!(json.get("petSkin").is_some());
         assert!(json.get("petScene").is_some());
-        assert!(json.get("focusGuardrailsEnabled").is_some());
-        assert!(json.get("focusAllowlist").is_some());
         assert!(json.get("timer_preset").is_none());
     }
 
@@ -905,21 +805,11 @@ mod tests {
             quiet_mode_enabled: false,
             focus_mode_enabled: true,
             animation_budget: "low".to_string(),
-            context_aware_chill_enabled: true,
-            chill_on_fullscreen: true,
-            chill_on_meetings: false,
-            chill_on_heavy_typing: true,
-            meeting_hosts: vec!["meet.google.com".to_string()],
-            heavy_typing_threshold_cpm: 260,
             enabled_seasonal_packs: vec!["spring-blossom".to_string()],
             validated_species_packs: vec!["penguin".to_string(), "cat".to_string()],
             ui_theme: "dusk".to_string(),
             pet_skin: "pixel".to_string(),
             pet_scene: "forest".to_string(),
-            focus_guardrails_enabled: true,
-            focus_guardrails_work_only: true,
-            focus_allowlist: vec!["localhost".to_string()],
-            focus_blocklist: vec!["youtube.com".to_string()],
         };
         let json_str = serde_json::to_string(&original).unwrap();
         let restored: Settings = serde_json::from_str(&json_str).unwrap();
@@ -936,8 +826,6 @@ mod tests {
         assert!(!restored.quiet_mode_enabled);
         assert!(restored.focus_mode_enabled);
         assert_eq!(restored.animation_budget, "low");
-        assert_eq!(restored.meeting_hosts, vec!["meet.google.com".to_string()]);
-        assert_eq!(restored.heavy_typing_threshold_cpm, 260);
         assert_eq!(
             restored.enabled_seasonal_packs,
             vec!["spring-blossom".to_string()]
@@ -949,9 +837,6 @@ mod tests {
         assert_eq!(restored.ui_theme, "dusk");
         assert_eq!(restored.pet_skin, "pixel");
         assert_eq!(restored.pet_scene, "forest");
-        assert!(restored.focus_guardrails_enabled);
-        assert_eq!(restored.focus_allowlist, vec!["localhost"]);
-        assert_eq!(restored.focus_blocklist, vec!["youtube.com"]);
     }
 
     #[test]
@@ -968,21 +853,11 @@ mod tests {
             quiet_mode_enabled: Some(false),
             focus_mode_enabled: Some(true),
             animation_budget: Some("low".to_string()),
-            context_aware_chill_enabled: Some(false),
-            chill_on_fullscreen: Some(false),
-            chill_on_meetings: Some(true),
-            chill_on_heavy_typing: Some(false),
-            meeting_hosts: Some(vec!["zoom.us".to_string()]),
-            heavy_typing_threshold_cpm: Some(260),
             enabled_seasonal_packs: Some(vec!["spring-bloom".to_string()]),
             validated_species_packs: Some(vec!["penguin".to_string(), "cat".to_string()]),
             ui_theme: Some("dusk".to_string()),
             pet_skin: Some("plush".to_string()),
             pet_scene: Some("forest".to_string()),
-            focus_guardrails_enabled: Some(true),
-            focus_guardrails_work_only: Some(false),
-            focus_allowlist: Some(vec!["localhost".to_string()]),
-            focus_blocklist: Some(vec!["youtube.com".to_string()]),
         }
         .apply_to(&mut settings);
 
@@ -996,21 +871,11 @@ mod tests {
         assert!(!settings.quiet_mode_enabled);
         assert!(settings.focus_mode_enabled);
         assert_eq!(settings.animation_budget, "low");
-        assert!(!settings.context_aware_chill_enabled);
-        assert!(!settings.chill_on_fullscreen);
-        assert!(settings.chill_on_meetings);
-        assert!(!settings.chill_on_heavy_typing);
-        assert_eq!(settings.meeting_hosts, vec!["zoom.us"]);
-        assert_eq!(settings.heavy_typing_threshold_cpm, 260);
         assert_eq!(settings.enabled_seasonal_packs, vec!["spring-bloom"]);
         assert_eq!(settings.validated_species_packs, vec!["penguin", "cat"]);
         assert_eq!(settings.ui_theme, "dusk");
         assert_eq!(settings.pet_skin, "plush");
         assert_eq!(settings.pet_scene, "forest");
-        assert!(settings.focus_guardrails_enabled);
-        assert!(!settings.focus_guardrails_work_only);
-        assert_eq!(settings.focus_allowlist, vec!["localhost"]);
-        assert_eq!(settings.focus_blocklist, vec!["youtube.com"]);
     }
 
     #[test]
@@ -1072,8 +937,6 @@ mod tests {
         assert!(json.get("goalsCompleted").is_some());
         assert!(json.get("coinsEarned").is_some());
         assert!(json.get("xpEarned").is_some());
-        assert!(json.get("guardrailsInterventions").is_some());
-        assert!(json.get("highNudges").is_some());
     }
 
     #[test]
@@ -1124,41 +987,6 @@ mod tests {
     }
 
     #[test]
-    fn focus_guardrails_status_serializes_camel_case() {
-        let status = FocusGuardrailsStatus {
-            enabled: true,
-            active: false,
-            phase: "work".to_string(),
-            matched_blocklist: vec![],
-            matched_allowlist: vec!["localhost".to_string()],
-            blocked_hosts_count: 0,
-            nudge_level: "none".to_string(),
-            recommended_action: "none".to_string(),
-            message: "ok".to_string(),
-        };
-        let json = serde_json::to_value(&status).unwrap();
-        assert!(json.get("matchedBlocklist").is_some());
-        assert!(json.get("matchedAllowlist").is_some());
-    }
-
-    #[test]
-    fn focus_guardrail_event_serializes_camel_case() {
-        let event = FocusGuardrailEvent {
-            id: "guardrail-1".to_string(),
-            phase: "work".to_string(),
-            hosts: vec!["youtube.com".to_string()],
-            matched_blocklist: vec!["youtube.com".to_string()],
-            nudge_level: "medium".to_string(),
-            recommended_action: "show_nudge".to_string(),
-            created_at: "2025-01-01T00:00:00Z".to_string(),
-        };
-        let json = serde_json::to_value(&event).unwrap();
-        assert!(json.get("matchedBlocklist").is_some());
-        assert!(json.get("recommendedAction").is_some());
-        assert!(json.get("createdAt").is_some());
-    }
-
-    #[test]
     fn app_snapshot_serializes_camel_case() {
         let snapshot = AppSnapshot::default();
         let json = serde_json::to_value(&snapshot).unwrap();
@@ -1180,12 +1008,10 @@ mod tests {
             tasks_count: 1,
             sessions_count: 2,
             summaries_count: 3,
-            guardrail_events_count: 4,
             has_active_quest: false,
         };
         let json = serde_json::to_value(&diagnostics).unwrap();
         assert!(json.get("appVersion").is_some());
         assert!(json.get("currentSchemaVersion").is_some());
-        assert!(json.get("guardrailEventsCount").is_some());
     }
 }

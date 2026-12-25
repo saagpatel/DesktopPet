@@ -5,7 +5,6 @@ pub const EVENT_SETTINGS_CHANGED: &str = "settings-changed";
 pub const EVENT_TIMER_RUNTIME_CHANGED: &str = "timer-runtime-changed";
 pub const EVENT_PROFILE_CHANGED: &str = "profile-changed";
 pub const EVENT_ANALYTICS_CHANGED: &str = "analytics-changed";
-pub const EVENT_FOCUS_GUARDRAILS_ALERT: &str = "focus-guardrails-alert";
 
 pub const EVENT_TRAY_TIMER_START: &str = "tray-timer-start";
 pub const EVENT_TRAY_TIMER_PAUSE: &str = "tray-timer-pause";

@@ -10,12 +10,30 @@
     "blinkIntervalMs": [3000, 5800]
   },
   "interactionVerbs": [
-    { "id": "pet", "label": "Pat" },
-    { "id": "feed", "label": "Biscuit" },
-    { "id": "play", "label": "Fetch" },
-    { "id": "nap", "label": "Nap" },
-    { "id": "clean", "label": "Brush" },
-    { "id": "train", "label": "Heel" }
+    {
+      "id": "pet",
+      "label": "Pat"
+    },
+    {
+      "id": "feed",
+      "label": "Biscuit"
+    },
+    {
+      "id": "play",
+      "label": "Fetch"
+    },
+    {
+      "id": "nap",
+      "label": "Nap"
+    },
+    {
+      "id": "clean",
+      "label": "Brush"
+    },
+    {
+      "id": "train",
+      "label": "Heel"
+    }
   ],
   "behaviorProfile": {
     "motionBias": "playful",
@@ -28,9 +46,47 @@
     "corgi-stage-2.svg"
   ],
   "accessoryAnchors": {
-    "head": { "x": 100, "y": 38 },
-    "neck": { "x": 100, "y": 108 },
-    "left": { "x": 46, "y": 118 },
-    "right": { "x": 154, "y": 118 }
-  }
+    "head": {
+      "x": 100,
+      "y": 38
+    },
+    "neck": {
+      "x": 100,
+      "y": 108
+    },
+    "left": {
+      "x": 46,
+      "y": 118
+    },
+    "right": {
+      "x": 154,
+      "y": 118
+    }
+  },
+  "stageEyes": [
+    {
+      "left": 80,
+      "right": 120,
+      "y": 102,
+      "rx": 11,
+      "ry": 11,
+      "lid": "#f2b26a"
+    },
+    {
+      "left": 82,
+      "right": 118,
+      "y": 100,
+      "rx": 11.5,
+      "ry": 12,
+      "lid": "#e9a45d"
+    },
+    {
+      "left": 82,
+      "right": 118,
+      "y": 98,
+      "rx": 11.8,
+      "ry": 11.8,
+      "lid": "#de9251"
+    }
+  ]
 }
