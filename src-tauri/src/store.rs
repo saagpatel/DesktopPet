@@ -49,10 +49,7 @@ impl Store {
                 Ok(entries) => entries,
                 Err(error) => {
                     let kept = broken_name(&path);
-                    create_new(&kept).and_then(|mut file| {
-                        file.write_all(&bytes)?;
-                        flush(&file)
-                    })?;
+                    write_new(&kept, &path, |file| file.write_all(&bytes))?;
                     eprintln!(
                         "The saved data could not be read ({error}). It was kept as {kept:?}"
                     );
@@ -139,7 +136,7 @@ fn behind_link(path: PathBuf) -> io::Result<PathBuf> {
 fn broken_name(path: &Path) -> PathBuf {
     let time = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let id = uuid::Uuid::new_v4().simple();
-    path.with_extension(format!("broken-{time}-{id:.6}.json"))
+    path.with_extension(format!("broken-{time}-{id}.json"))
 }
 
 /// Makes a file that was not there before, for the owner only.
@@ -167,25 +164,90 @@ fn has_no_flush(error: &io::Error) -> bool {
 
 /// Gives the new file the rights of the old one. A file that must not be written
 /// stays as it is, although its folder would allow to replace it.
-fn take_over_rights(path: &Path, new: &File) -> io::Result<()> {
-    let old = match File::options().read(true).write(true).open(path) {
+fn take_over_rights(old: &Path, new: &File) -> io::Result<()> {
+    let old = match File::options().read(true).write(true).open(old) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         opened => opened?,
     };
     #[cfg(target_os = "macos")]
-    {
-        use std::os::fd::AsRawFd;
-        let (from, to) = (old.as_raw_fd(), new.as_raw_fd());
-        // The mode and the access list. Both files stay open through the call.
-        let copied =
-            unsafe { libc::fcopyfile(from, to, std::ptr::null_mut(), libc::COPYFILE_SECURITY) };
-        if copied != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    }
+    return mac_rights::copy(&old, new);
     #[cfg(not(target_os = "macos"))]
-    new.set_permissions(old.metadata()?.permissions())
+    {
+        let rights = old.metadata()?;
+        #[cfg(unix)]
+        std::os::unix::fs::fchown(
+            new,
+            None,
+            Some(std::os::unix::fs::MetadataExt::gid(&rights)),
+        )?;
+        new.set_permissions(rights.permissions())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac_rights {
+    use std::{ffi::c_void, fs::File, io, os::fd::AsRawFd, ptr};
+
+    /// `ACL_TYPE_EXTENDED` in `sys/acl.h`.
+    const EXTENDED: i32 = 0x100;
+
+    extern "C" {
+        fn acl_get_fd_np(file: i32, kind: i32) -> *mut c_void;
+        fn acl_set_fd_np(file: i32, list: *mut c_void, kind: i32) -> i32;
+        fn acl_init(count: i32) -> *mut c_void;
+        fn acl_free(list: *mut c_void) -> i32;
+    }
+
+    /// Group, mode and access list. A new file has entries of its folder, so the
+    /// list is replaced as a whole, also by an empty one.
+    pub fn copy(old: &File, new: &File) -> io::Result<()> {
+        let (from, to) = (old.as_raw_fd(), new.as_raw_fd());
+        // SAFETY: both files stay open to the end, and the list is freed once.
+        unsafe {
+            if libc::fcopyfile(from, to, ptr::null_mut(), libc::COPYFILE_STAT) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let mut list = acl_get_fd_np(from, EXTENDED);
+            let had_none = list.is_null();
+            if had_none {
+                let error = io::Error::last_os_error();
+                if !matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ENOTSUP)) {
+                    return Err(error);
+                }
+                list = acl_init(1);
+                if list.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            let set = match acl_set_fd_np(to, list, EXTENDED) {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            };
+            acl_free(list);
+            match set {
+                // A disk without access lists, such as a USB stick.
+                Err(error) if had_none && error.raw_os_error() == Some(libc::ENOTSUP) => Ok(()),
+                set => set,
+            }
+        }
+    }
+}
+
+/// Makes and fills a new file with the rights of `like`. After an error it is gone.
+fn write_new(
+    path: &Path,
+    like: &Path,
+    fill: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut file = create_new(path)?;
+    let filled = take_over_rights(like, &file)
+        .and_then(|()| fill(&mut file))
+        .and_then(|()| flush(&file));
+    drop(file);
+    if filled.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    filled
 }
 
 /// Fills a file beside `path` and gives it the name only when it is complete. After
@@ -195,15 +257,10 @@ fn write_beside(path: &Path, fill: impl FnOnce(&mut File) -> io::Result<()>) -> 
         fs::create_dir_all(folder)?;
     }
     let beside = path.with_extension(format!("{}.new", uuid::Uuid::new_v4()));
-    let mut file = create_new(&beside)?;
-    let filled = take_over_rights(path, &file)
-        .and_then(|()| fill(&mut file))
-        .and_then(|()| flush(&file));
-    drop(file);
-    let written = filled.and_then(|()| fs::rename(&beside, path));
-    if written.is_err() {
+    write_new(&beside, path, fill)?;
+    if let Err(error) = fs::rename(&beside, path) {
         let _ = fs::remove_file(&beside);
-        return written;
+        return Err(error);
     }
     // The new name has to survive a power cut too. The new version already counts,
     // so a failure here is no failure of the save.
@@ -455,24 +512,48 @@ mod tests {
         assert_eq!(saved(&folder), entries());
     }
 
+    /// What the program says about the file, without its name.
+    #[cfg(target_os = "macos")]
+    fn run(program: &str, words: &[&str], file: &Path) -> String {
+        let done = std::process::Command::new(program)
+            .args(words)
+            .arg(file)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+        String::from_utf8(done.stdout).unwrap()
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn the_access_list_of_the_file_stays() {
-        let run = |program: &str, words: &[&str], file: &Path| {
-            let done = std::process::Command::new(program)
-                .args(words)
-                .arg(file)
-                .output()
-                .unwrap();
-            assert!(done.status.success(), "{done:?}");
-            String::from_utf8(done.stdout).unwrap()
-        };
         let folder = Folder::new();
         folder.open().replace_all(entries()).unwrap();
         run("/bin/chmod", &["+a", "guest deny read"], &folder.file());
         folder.open().replace_all(entries()).unwrap();
         let list = run("/bin/ls", &["-le"], &folder.file());
         assert!(list.contains("guest deny read"), "{list}");
+    }
+
+    /// New files in this folder can be read by everyone. The data could not before.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn private_data_stays_private_in_a_shared_folder() {
+        let folder = Folder::new();
+        fs::write(folder.file(), b"{").unwrap();
+        let shared = "everyone allow read,file_inherit";
+        run("/bin/chmod", &["+a", shared], &folder.0);
+        fs::write(folder.0.join("other"), b"").unwrap();
+        let other = run("/bin/ls", &["-le"], &folder.0.join("other"));
+        assert!(other.contains("everyone"), "the folder shares: {other}");
+
+        folder.open().replace_all(entries()).unwrap();
+        let names = folder.names();
+        assert_eq!(names.len(), 3, "{names:?}");
+        for name in names.iter().filter(|name| *name != "other") {
+            let list = run("/bin/ls", &["-le"], &folder.0.join(name));
+            assert!(!list.contains("everyone"), "{list}");
+        }
     }
 
     #[cfg(unix)]
