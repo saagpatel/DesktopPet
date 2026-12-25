@@ -12,6 +12,7 @@ use serde_json::Value;
 
 const CANNOT_BE_READ: &str =
     "Your saved data cannot be read or must not be changed. It is as it was";
+
 /// Sorted, so that the file always has the same order.
 pub type Entries = BTreeMap<String, Value>;
 
@@ -36,11 +37,11 @@ fn read_with(file: &Path, flush: Flush) -> io::Result<Entries> {
         return Ok(Entries::new());
     }
     serde_json::from_slice(&bytes).or_else(|error| {
-        let kept = keep(file, &bytes, &flush)
-            .map_err(|error| {
-                let text = "Your saved data is damaged, and a copy of it could not be stored. It is as it was";
-                explain(error, text, file)
-            })?;
+        let kept = keep(file, &bytes, &flush).map_err(|error| {
+            let text =
+                "Your saved data is damaged, and a copy of it could not be stored. It is as it was";
+            explain(error, text, file)
+        })?;
         eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
         Ok(Entries::new())
     })
@@ -388,7 +389,6 @@ pub mod tests {
         folder.check().unwrap();
         let list = run("/bin/ls", &["-le"], &folder.kept());
         assert!(!list.contains("everyone"), "{list}");
-    }
     }
 
     #[cfg(target_os = "macos")]
