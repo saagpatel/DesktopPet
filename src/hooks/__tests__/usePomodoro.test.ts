@@ -30,9 +30,6 @@ vi.mock("../../lib/tauri", () => ({
         quietModeEnabled: false,
         soundEnabled: true,
         volume: 50,
-        focusGuardrailsEnabled: true,
-        focusBlocklist: ["configured-only.example"],
-        focusAllowlist: [],
       };
     }
     return null;
@@ -81,11 +78,6 @@ describe("usePomodoro", () => {
       expect(result.current.phase).toBe("work");
       expect(result.current.sessionId).toBe("session-123");
     });
-    const { invokeMaybe } = await import("../../lib/tauri");
-    expect(invokeMaybe).not.toHaveBeenCalledWith(
-      "apply_focus_guardrails_intervention",
-      expect.anything(),
-    );
     expect(result.current.paused).toBe(false);
   });
 

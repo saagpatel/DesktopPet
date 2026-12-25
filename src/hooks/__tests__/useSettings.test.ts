@@ -37,39 +37,11 @@ vi.mock("../../lib/tauri", () => ({
             ? args.patch.focusModeEnabled
             : false,
         animationBudget: args.patch?.animationBudget || "medium",
-        contextAwareChillEnabled:
-          args.patch?.contextAwareChillEnabled !== undefined
-            ? args.patch.contextAwareChillEnabled
-            : true,
-        chillOnFullscreen:
-          args.patch?.chillOnFullscreen !== undefined
-            ? args.patch.chillOnFullscreen
-            : true,
-        chillOnMeetings:
-          args.patch?.chillOnMeetings !== undefined
-            ? args.patch.chillOnMeetings
-            : true,
-        chillOnHeavyTyping:
-          args.patch?.chillOnHeavyTyping !== undefined
-            ? args.patch.chillOnHeavyTyping
-            : true,
-        meetingHosts: args.patch?.meetingHosts || ["zoom.us"],
-        heavyTypingThresholdCpm: args.patch?.heavyTypingThresholdCpm || 220,
         enabledSeasonalPacks: args.patch?.enabledSeasonalPacks || [],
         validatedSpeciesPacks: args.patch?.validatedSpeciesPacks || ["penguin"],
         uiTheme: args.patch?.uiTheme || "sunrise",
         petSkin: args.patch?.petSkin || "classic",
         petScene: args.patch?.petScene || "meadow",
-        focusGuardrailsEnabled:
-          args.patch?.focusGuardrailsEnabled !== undefined
-            ? args.patch.focusGuardrailsEnabled
-            : false,
-        focusGuardrailsWorkOnly:
-          args.patch?.focusGuardrailsWorkOnly !== undefined
-            ? args.patch.focusGuardrailsWorkOnly
-            : true,
-        focusAllowlist: args.patch?.focusAllowlist || [],
-        focusBlocklist: args.patch?.focusBlocklist || [],
       };
     }
     return null;
@@ -87,21 +59,11 @@ vi.mock("../../lib/tauri", () => ({
         quietModeEnabled: true,
         focusModeEnabled: false,
         animationBudget: "medium",
-        contextAwareChillEnabled: true,
-        chillOnFullscreen: true,
-        chillOnMeetings: true,
-        chillOnHeavyTyping: true,
-        meetingHosts: ["zoom.us"],
-        heavyTypingThresholdCpm: 220,
         enabledSeasonalPacks: [],
         validatedSpeciesPacks: ["penguin"],
         uiTheme: "sunrise",
         petSkin: "classic",
         petScene: "meadow",
-        focusGuardrailsEnabled: false,
-        focusGuardrailsWorkOnly: true,
-        focusAllowlist: [],
-        focusBlocklist: [],
       };
     }
     return defaultValue;

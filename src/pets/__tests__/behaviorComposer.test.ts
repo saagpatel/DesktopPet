@@ -12,7 +12,6 @@ describe("behavior composer", () => {
       animationBudget: "low",
       quietModeEnabled: false,
       focusModeEnabled: false,
-      contextChilled: false,
     });
 
     expect(result.motionLevel).toBe(1);
@@ -29,7 +28,6 @@ describe("behavior composer", () => {
       animationBudget: "high",
       quietModeEnabled: false,
       focusModeEnabled: true,
-      contextChilled: false,
     });
 
     expect(result.shouldChill).toBe(true);
@@ -47,11 +45,30 @@ describe("behavior composer", () => {
       animationState: "evolving",
       animationBudget: "medium",
       quietModeEnabled: true,
-      focusModeEnabled: false,
-      contextChilled: true,
+      focusModeEnabled: true,
     });
     expect(result.animationState).toBe("evolving");
     expect(result.postureClass).toBe("species-posture-curl");
+  });
+
+  it("focus mode alone changes how every animal looks and moves", () => {
+    for (const id of ["penguin", "cat", "corgi", "axolotl"]) {
+      const compose = (focusModeEnabled: boolean) =>
+        composePetBehavior({
+          species: getSpeciesPackById(id),
+          accessories: ["party_hat"],
+          lastInteraction: null,
+          animationState: "working",
+          animationBudget: "high",
+          quietModeEnabled: false,
+          focusModeEnabled,
+        });
+      const [off, on] = [compose(false), compose(true)];
+      expect([off.animationState, off.shouldDim]).toEqual(["working", false]);
+      expect([on.animationState, on.shouldDim]).toEqual(["idle", true]);
+      expect(on.postureClass).not.toBe("");
+      expect(on.motionLevel).toBeLessThanOrEqual(1);
+    }
   });
 
   it("quiet mode calms motion without forcing idle state", () => {
@@ -63,7 +80,6 @@ describe("behavior composer", () => {
       animationBudget: "medium",
       quietModeEnabled: true,
       focusModeEnabled: false,
-      contextChilled: false,
     });
     expect(result.shouldChill).toBe(true);
     expect(result.animationState).toBe("working");
@@ -79,7 +95,6 @@ describe("behavior composer", () => {
       animationBudget: "high",
       quietModeEnabled: false,
       focusModeEnabled: false,
-      contextChilled: false,
     });
     expect(result.interactionCooldownMs).toBeLessThan(700);
   });
@@ -93,7 +108,6 @@ describe("behavior composer", () => {
       animationBudget: "medium",
       quietModeEnabled: false,
       focusModeEnabled: false,
-      contextChilled: false,
     });
 
     expect(result.accessoryClasses).toContain("quest-accent-scarf");

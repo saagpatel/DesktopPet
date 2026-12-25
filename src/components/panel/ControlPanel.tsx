@@ -6,11 +6,9 @@ import { useGoals } from "../../hooks/useGoals";
 import { useTasks } from "../../hooks/useTasks";
 import { useSettings } from "../../hooks/useSettings";
 import { useCustomization } from "../../hooks/useCustomization";
-import { useFocusGuardrails } from "../../hooks/useFocusGuardrails";
 import { useProgress } from "../../hooks/useProgress";
 import { useAnalytics } from "../../hooks/useAnalytics";
 import { usePetEvents } from "../../hooks/usePetEvents";
-import { useContextAwareChill } from "../../hooks/useContextAwareChill";
 import { bringPetWindowOnScreen } from "../../lib/petWindow";
 import { getThemeTokens } from "../../lib/themes";
 import { downloadPetCard } from "../../lib/photoBooth";
@@ -69,12 +67,6 @@ export function ControlPanel() {
   const { tasks, addTask, toggleTask, deleteTask } = useTasks();
   const { settings, updateSettings } = useSettings();
   const { loadouts, saveLoadout, applyLoadout } = useCustomization();
-  const {
-    status: guardrailStatus,
-    events: guardrailEvents,
-    evaluate,
-    intervene,
-  } = useFocusGuardrails();
   const { progress } = useProgress();
   const { summaries } = useAnalytics();
   const {
@@ -84,7 +76,6 @@ export function ControlPanel() {
     rollEvent,
     resolveEvent,
   } = usePetEvents();
-  useContextAwareChill(settings, guardrailStatus);
   const theme = getThemeTokens(settings.uiTheme);
 
   const exportData = async () => {
@@ -205,7 +196,6 @@ export function ControlPanel() {
             totalSeconds={pomo.totalSeconds}
             sessionsCompleted={pomo.sessionsCompleted}
             paused={pomo.paused}
-            guardrailMessage={pomo.guardrailMessage}
             onStart={pomo.start}
             onPause={pomo.pause}
             onResume={pomo.resume}
@@ -308,49 +298,11 @@ export function ControlPanel() {
             onSetAnimationBudget={(budget) =>
               void updateSettings({ animationBudget: budget })
             }
-            onSetContextAwareChillEnabled={(enabled) =>
-              void updateSettings({ contextAwareChillEnabled: enabled })
-            }
-            onSetChillOnFullscreen={(enabled) =>
-              void updateSettings({ chillOnFullscreen: enabled })
-            }
-            onSetChillOnMeetings={(enabled) =>
-              void updateSettings({ chillOnMeetings: enabled })
-            }
-            onSetChillOnHeavyTyping={(enabled) =>
-              void updateSettings({ chillOnHeavyTyping: enabled })
-            }
-            onSetMeetingHosts={(hosts) =>
-              void updateSettings({ meetingHosts: hosts })
-            }
-            onSetHeavyTypingThresholdCpm={(threshold) =>
-              void updateSettings({ heavyTypingThresholdCpm: threshold })
-            }
-            onSetFocusGuardrailsEnabled={(enabled) =>
-              void updateSettings({ focusGuardrailsEnabled: enabled })
-            }
-            onSetFocusGuardrailsWorkOnly={(enabled) =>
-              void updateSettings({ focusGuardrailsWorkOnly: enabled })
-            }
-            onSetFocusAllowlist={(hosts) =>
-              void updateSettings({ focusAllowlist: hosts })
-            }
-            onSetFocusBlocklist={(hosts) =>
-              void updateSettings({ focusBlocklist: hosts })
-            }
-            onEvaluateGuardrails={(phase, hosts) => {
-              void evaluate(phase, hosts);
-            }}
-            onInterveneGuardrails={(phase, hosts) => {
-              void intervene(phase, hosts);
-            }}
             onExportData={exportData}
             onImportData={importData}
             onResetData={resetData}
             onGetDiagnostics={getDiagnostics}
             onRecoverPetWindow={recoverPetWindow}
-            guardrailStatus={guardrailStatus}
-            guardrailEvents={guardrailEvents}
             disabled={pomo.phase !== "idle"}
           />
         )}

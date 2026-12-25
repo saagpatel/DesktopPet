@@ -61,21 +61,11 @@ export interface Settings {
   quietModeEnabled: boolean;
   focusModeEnabled: boolean;
   animationBudget: "low" | "medium" | "high";
-  contextAwareChillEnabled: boolean;
-  chillOnFullscreen: boolean;
-  chillOnMeetings: boolean;
-  chillOnHeavyTyping: boolean;
-  meetingHosts: string[];
-  heavyTypingThresholdCpm: number;
   enabledSeasonalPacks: string[];
   validatedSpeciesPacks: string[];
   uiTheme: string;
   petSkin: string;
   petScene: string;
-  focusGuardrailsEnabled: boolean;
-  focusGuardrailsWorkOnly: boolean;
-  focusAllowlist: string[];
-  focusBlocklist: string[];
 }
 
 export interface SettingsPatch {
@@ -89,21 +79,11 @@ export interface SettingsPatch {
   quietModeEnabled?: boolean;
   focusModeEnabled?: boolean;
   animationBudget?: "low" | "medium" | "high";
-  contextAwareChillEnabled?: boolean;
-  chillOnFullscreen?: boolean;
-  chillOnMeetings?: boolean;
-  chillOnHeavyTyping?: boolean;
-  meetingHosts?: string[];
-  heavyTypingThresholdCpm?: number;
   enabledSeasonalPacks?: string[];
   validatedSpeciesPacks?: string[];
   uiTheme?: string;
   petSkin?: string;
   petScene?: string;
-  focusGuardrailsEnabled?: boolean;
-  focusGuardrailsWorkOnly?: boolean;
-  focusAllowlist?: string[];
-  focusBlocklist?: string[];
 }
 
 export interface TimerRuntimeState {
@@ -136,8 +116,6 @@ export interface DailySummary {
   goalsCompleted: number;
   coinsEarned: number;
   xpEarned: number;
-  guardrailsInterventions: number;
-  highNudges: number;
 }
 
 export interface CustomizationLoadout {
@@ -146,18 +124,6 @@ export interface CustomizationLoadout {
   petSkin: string;
   petScene: string;
   accessories: string[];
-}
-
-export interface FocusGuardrailsStatus {
-  enabled: boolean;
-  active: boolean;
-  phase: string;
-  matchedBlocklist: string[];
-  matchedAllowlist: string[];
-  blockedHostsCount: number;
-  nudgeLevel: string;
-  recommendedAction: string;
-  message: string;
 }
 
 export interface PetEvent {
@@ -176,16 +142,6 @@ export interface PetQuest {
   targetSessions: number;
   completedSessions: number;
   rewardCoins: number;
-  createdAt: string;
-}
-
-export interface FocusGuardrailEvent {
-  id: string;
-  phase: string;
-  hosts: string[];
-  matchedBlocklist: string[];
-  nudgeLevel: string;
-  recommendedAction: string;
   createdAt: string;
 }
 
@@ -254,7 +210,8 @@ export interface AppSnapshot {
   customizationLoadouts: CustomizationLoadout[];
   petEvents: PetEvent[];
   petActiveQuest: PetQuest | null;
-  focusGuardrailEvents: FocusGuardrailEvent[];
+  /** Always empty. Kept so earlier versions still accept these backups. */
+  focusGuardrailEvents: unknown[];
   achievementState: AchievementState;
   questRecentFocus: number;
   questRecentCare: number;
@@ -273,6 +230,5 @@ export interface AppDiagnostics {
   tasksCount: number;
   sessionsCount: number;
   summariesCount: number;
-  guardrailEventsCount: number;
   hasActiveQuest: boolean;
 }

@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { TIMER_PRESETS, DEFAULT_PRESET } from "../lib/constants";
 import {
-  EVENT_FOCUS_GUARDRAILS_ALERT,
   EVENT_TRAY_SET_PRESET,
   EVENT_TRAY_TIMER_PAUSE,
   EVENT_TRAY_TIMER_RESET,
@@ -11,19 +10,11 @@ import {
 import { removeLocalStorage, writeLocalStorage } from "../lib/safeStorage";
 import { invokeMaybe, invokeQuiet, listenSafe } from "../lib/tauri";
 import type { TimerPreset } from "../lib/constants";
-import type {
-  FocusGuardrailsStatus,
-  Settings,
-  TimerRuntimeState,
-} from "../store/types";
+import type { Settings, TimerRuntimeState } from "../store/types";
 
 type TimerPhase = "idle" | "work" | "break" | "celebrating";
 type NotificationEvent =
-  | "session_start"
-  | "break_start"
-  | "session_complete"
-  | "timer_idle"
-  | "guardrail_alert";
+  "session_start" | "break_start" | "session_complete" | "timer_idle";
 
 interface PomodoroState {
   phase: TimerPhase;
@@ -85,7 +76,6 @@ export function usePomodoro() {
   });
   const [paused, setPaused] = useState(false);
   const [hydrated, setHydrated] = useState(false);
-  const [guardrailMessage, setGuardrailMessage] = useState<string | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const previousPhaseRef = useRef<TimerPhase>("idle");
   const toastHistoryRef = useRef<number[]>([]);
@@ -360,60 +350,6 @@ export function usePomodoro() {
     });
   }, [hydrated, setTrayBadge, state.phase]);
 
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten = () => {};
-    listenSafe<FocusGuardrailsStatus>(EVENT_FOCUS_GUARDRAILS_ALERT, (event) => {
-      setGuardrailMessage(`Alert: ${event.payload.message}`);
-      invokeMaybe<Settings>("get_settings").then((settings) => {
-        if (!settings || settings.quietModeEnabled) {
-          return;
-        }
-        const now = Date.now();
-        toastHistoryRef.current = toastHistoryRef.current.filter(
-          (timestamp) => now - timestamp < 60 * 60 * 1000,
-        );
-        if (toastHistoryRef.current.length >= 3) {
-          return;
-        }
-        if (
-          settings.notificationsEnabled &&
-          settings.toastNotificationsEnabled &&
-          settings.notificationWhitelist.includes("guardrail_alert")
-        ) {
-          if ("Notification" in window) {
-            if (Notification.permission === "granted") {
-              new Notification("Pomodoro Buddy", {
-                body: event.payload.message,
-              });
-              toastHistoryRef.current.push(now);
-            } else if (Notification.permission === "default") {
-              Notification.requestPermission().then((permission) => {
-                if (permission !== "granted") {
-                  return;
-                }
-                new Notification("Pomodoro Buddy", {
-                  body: event.payload.message,
-                });
-                toastHistoryRef.current.push(Date.now());
-              });
-            }
-          }
-        }
-      });
-    }).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-    });
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, []);
-
   // Listen for tray actions
   useEffect(() => {
     let cancelled = false;
@@ -476,6 +412,5 @@ export function usePomodoro() {
     resume,
     reset,
     setPreset,
-    guardrailMessage,
   };
 }

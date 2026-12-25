@@ -10,27 +10,17 @@ const baseSettings: Settings = {
   notificationsEnabled: true,
   toastNotificationsEnabled: false,
   trayBadgeEnabled: true,
-  notificationWhitelist: ["session_complete", "guardrail_alert"],
+  notificationWhitelist: ["session_complete"],
   soundsEnabled: true,
   soundVolume: 0.7,
   quietModeEnabled: true,
   focusModeEnabled: false,
   animationBudget: "medium",
-  contextAwareChillEnabled: true,
-  chillOnFullscreen: true,
-  chillOnMeetings: true,
-  chillOnHeavyTyping: true,
-  meetingHosts: ["zoom.us", "meet.google.com", "teams.microsoft.com"],
-  heavyTypingThresholdCpm: 220,
   enabledSeasonalPacks: [],
   validatedSpeciesPacks: ["penguin"],
   uiTheme: "sunrise",
   petSkin: "classic",
   petScene: "meadow",
-  focusGuardrailsEnabled: false,
-  focusGuardrailsWorkOnly: true,
-  focusAllowlist: [],
-  focusBlocklist: [],
 };
 
 function createProps(
@@ -49,25 +39,11 @@ function createProps(
     onSetQuietModeEnabled: vi.fn(),
     onSetFocusModeEnabled: vi.fn(),
     onSetAnimationBudget: vi.fn(),
-    onSetContextAwareChillEnabled: vi.fn(),
-    onSetChillOnFullscreen: vi.fn(),
-    onSetChillOnMeetings: vi.fn(),
-    onSetChillOnHeavyTyping: vi.fn(),
-    onSetMeetingHosts: vi.fn(),
-    onSetHeavyTypingThresholdCpm: vi.fn(),
-    onSetFocusGuardrailsEnabled: vi.fn(),
-    onSetFocusGuardrailsWorkOnly: vi.fn(),
-    onSetFocusAllowlist: vi.fn(),
-    onSetFocusBlocklist: vi.fn(),
-    onEvaluateGuardrails: vi.fn(),
-    onInterveneGuardrails: vi.fn(),
     onExportData: vi.fn(async () => "Backup exported"),
     onImportData: vi.fn(async () => "Import complete"),
     onResetData: vi.fn(async () => "Reset complete"),
     onGetDiagnostics: vi.fn(async () => null),
     onRecoverPetWindow: vi.fn(async () => "Pet moved back on screen"),
-    guardrailStatus: null,
-    guardrailEvents: [],
     disabled: false,
     ...overrides,
   };
@@ -173,7 +149,6 @@ describe("SettingsPanel data operations", () => {
       tasksCount: 1,
       sessionsCount: 2,
       summariesCount: 3,
-      guardrailEventsCount: 0,
       hasActiveQuest: false,
     };
 
@@ -206,7 +181,6 @@ describe("SettingsPanel data operations", () => {
       tasksCount: 0,
       sessionsCount: 0,
       summariesCount: 0,
-      guardrailEventsCount: 0,
       hasActiveQuest: false,
     };
 
@@ -226,6 +200,19 @@ describe("SettingsPanel data operations", () => {
 
     await screen.findByText("Diagnostics copied to clipboard");
     expect(document.execCommand).toHaveBeenCalledWith("copy");
+  });
+
+  it("offers one focus switch and none of the retired detectors", async () => {
+    const user = userEvent.setup();
+    const props = createProps();
+    render(<SettingsPanel {...props} />);
+
+    await user.click(screen.getByRole("checkbox", { name: "Focus mode" }));
+    expect(props.onSetFocusModeEnabled).toHaveBeenCalledWith(true);
+    expect(screen.getAllByText(/focus/i)).toHaveLength(1);
+    expect(
+      screen.queryByText(/guardrail|chill|meeting|typing|hosts/i),
+    ).not.toBeInTheDocument();
   });
 
   it("runs pet recovery from settings", async () => {
