@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Two quick clicks on two different toasts both count. Before, the second could undo the first.
+
 ## [1.0.0] - 2026-03-22
 
 ### Added

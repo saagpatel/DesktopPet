@@ -19,9 +19,7 @@ vi.mock("../../lib/tauri", () => ({
           args.patch?.trayBadgeEnabled !== undefined
             ? args.patch.trayBadgeEnabled
             : true,
-        notificationWhitelist: args.patch?.notificationWhitelist || [
-          "session_complete",
-        ],
+        notificationWhitelist: ["session_complete"],
         soundsEnabled:
           args.patch?.soundsEnabled !== undefined
             ? args.patch.soundsEnabled

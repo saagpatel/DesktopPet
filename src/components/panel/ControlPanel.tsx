@@ -280,8 +280,8 @@ export function ControlPanel() {
             onSetTrayBadgeEnabled={(enabled) =>
               void updateSettings({ trayBadgeEnabled: enabled })
             }
-            onSetNotificationWhitelist={(events) =>
-              void updateSettings({ notificationWhitelist: events })
+            onSetToastEvent={(event, enabled) =>
+              void updateSettings({ toastChoice: { event, enabled } })
             }
             onSetSoundsEnabled={(enabled) =>
               void updateSettings({ soundsEnabled: enabled })
