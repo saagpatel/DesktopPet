@@ -75,11 +75,9 @@ fn normalize_notification_whitelist(input: Vec<String>) -> Vec<String> {
         }
     }
 
-    if output.is_empty() {
-        vec!["session_complete".to_string()]
-    } else {
-        output
-    }
+    // An empty list stays empty: adding an event here would start alerts that
+    // the user never picked.
+    output
 }
 
 fn normalize_pack_ids(input: Vec<String>) -> Vec<String> {
@@ -212,10 +210,9 @@ mod tests {
             .to_vec();
         assert_eq!(normalize_notification_whitelist(saved), ["break_start"]);
         let only_retired = vec!["guardrail_alert".to_string()];
-        assert_eq!(
-            normalize_notification_whitelist(only_retired),
-            ["session_complete"]
-        );
+        let none = normalize_notification_whitelist(only_retired);
+        assert!(none.is_empty(), "nothing else was switched on: {none:?}");
+        assert!(normalize_notification_whitelist(none).is_empty());
     }
 
     #[test]
