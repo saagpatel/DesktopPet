@@ -66,7 +66,7 @@ export function ControlPanel() {
   const { available } = useCoins();
   const { goals } = useGoals();
   const { tasks, addTask, toggleTask, deleteTask } = useTasks();
-  const { settings, updateSettings } = useSettings();
+  const { settings, refresh: refreshSettings, updateSettings } = useSettings();
   const { loadouts, saveLoadout, applyLoadout } = useCustomization();
   const { progress } = useProgress();
   const { summaries } = useAnalytics();
@@ -264,7 +264,8 @@ export function ControlPanel() {
             }}
             onApplyLoadout={(name) => {
               void applyLoadout(name).then(
-                (applied) => applied && refreshPet(),
+                (applied) =>
+                  applied && Promise.all([refreshSettings(), refreshPet()]),
               );
             }}
           />
@@ -283,8 +284,8 @@ export function ControlPanel() {
             onSetTrayBadgeEnabled={(enabled) =>
               void updateSettings({ trayBadgeEnabled: enabled })
             }
-            onSetNotificationWhitelist={(events) =>
-              void updateSettings({ notificationWhitelist: events })
+            onSetToastEvent={(event, enabled) =>
+              void updateSettings({ toastChoice: { event, enabled } })
             }
             onSetSoundsEnabled={(enabled) =>
               void updateSettings({ soundsEnabled: enabled })

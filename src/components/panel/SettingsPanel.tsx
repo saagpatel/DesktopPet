@@ -23,7 +23,7 @@ export interface SettingsPanelProps {
   onSetNotificationsEnabled: (enabled: boolean) => void;
   onSetToastNotificationsEnabled: (enabled: boolean) => void;
   onSetTrayBadgeEnabled: (enabled: boolean) => void;
-  onSetNotificationWhitelist: (events: string[]) => void;
+  onSetToastEvent: (event: string, enabled: boolean) => void;
   onSetSoundsEnabled: (enabled: boolean) => void;
   onSetSoundVolume: (volume: number) => void;
   onSetQuietModeEnabled: (enabled: boolean) => void;
@@ -47,7 +47,7 @@ export function SettingsPanel({
   onSetNotificationsEnabled,
   onSetToastNotificationsEnabled,
   onSetTrayBadgeEnabled,
-  onSetNotificationWhitelist,
+  onSetToastEvent,
   onSetSoundsEnabled,
   onSetSoundVolume,
   onSetQuietModeEnabled,
@@ -267,15 +267,7 @@ export function SettingsPanel({
               <input
                 type="checkbox"
                 checked={settings.notificationWhitelist.includes(id)}
-                onChange={(event) =>
-                  onSetNotificationWhitelist(
-                    TOAST_EVENTS.map((one) => one.id).filter((one) =>
-                      one === id
-                        ? event.target.checked
-                        : settings.notificationWhitelist.includes(one),
-                    ),
-                  )
-                }
+                onChange={(event) => onSetToastEvent(id, event.target.checked)}
               />
             </label>
           ))}
