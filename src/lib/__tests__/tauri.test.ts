@@ -1,14 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import {
-  invokeMaybe,
-  invokeOr,
-  invokeQuiet,
-  listenSafe,
-  startDraggingSafe,
-} from "../tauri";
+import { invokeMaybe, invokeOr, invokeQuiet, listenSafe } from "../tauri";
 
 describe("tauri safety wrappers", () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -73,25 +66,6 @@ describe("tauri safety wrappers", () => {
 
     expect(typeof result).toBe("function");
     expect(() => result()).not.toThrow();
-    expect(warnSpy).toHaveBeenCalled();
-  });
-
-  it("startDraggingSafe handles rejected promise", async () => {
-    vi.mocked(getCurrentWindow).mockReturnValueOnce({
-      startDragging: vi.fn().mockRejectedValueOnce(new Error("drag-failed")),
-    } as never);
-
-    expect(() => startDraggingSafe()).not.toThrow();
-    await Promise.resolve();
-    expect(warnSpy).toHaveBeenCalled();
-  });
-
-  it("startDraggingSafe handles non-promise startDragging", () => {
-    vi.mocked(getCurrentWindow).mockReturnValueOnce({
-      startDragging: vi.fn(),
-    } as never);
-
-    expect(() => startDraggingSafe()).not.toThrow();
     expect(warnSpy).toHaveBeenCalled();
   });
 });

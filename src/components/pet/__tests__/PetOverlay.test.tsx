@@ -5,6 +5,7 @@ import {
   EVENT_PET_STATE_CHANGED,
   EVENT_SETTINGS_CHANGED,
 } from "../../../lib/events";
+import { repairPetWindowPosition } from "../../../lib/petWindow";
 import { invokeMaybe, invokeOr, listenSafe } from "../../../lib/tauri";
 import type { PetState } from "../../../store/types";
 import { PetOverlay } from "../PetOverlay";
@@ -17,6 +18,19 @@ vi.mock("../../../lib/tauri", async (original) => ({
 }));
 vi.mock("../../../lib/petWindow", () => ({
   repairPetWindowPosition: vi.fn(async () => {}),
+}));
+let windowMoved = () => {};
+vi.mock("@tauri-apps/api/window", () => ({
+  LogicalPosition: class {},
+  getCurrentWindow: () => ({
+    onMoved: async (listener: () => void) => {
+      windowMoved = listener;
+      return () => {};
+    },
+    outerPosition: async () => ({ x: 0, y: 0 }),
+    scaleFactor: async () => 1,
+    setPosition: async () => {},
+  }),
 }));
 
 const LASTING: Record<string, string | undefined> = {
@@ -35,8 +49,11 @@ const startSettings = {
 describe("PetOverlay", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    vi.mocked(repairPetWindowPosition).mockClear();
     vi.mocked(invokeMaybe).mockReset();
     vi.mocked(invokeMaybe).mockResolvedValue(null);
+    starts({});
   });
   afterEach(() => vi.useRealTimers());
 
@@ -57,6 +74,18 @@ describe("PetOverlay", () => {
       html: () => container.innerHTML,
       worn: () =>
         [...container.querySelectorAll("span")].map((item) => item.textContent),
+      hand: (kind: "pointerdown" | "pointermove" | "pointerup", at: number) =>
+        act(async () => {
+          fireEvent(
+            container.querySelector("img")!,
+            new MouseEvent(kind, {
+              bubbles: true,
+              screenX: at,
+              screenY: at,
+              buttons: kind === "pointermove" ? 1 : 0,
+            }),
+          );
+        }),
     };
   };
   const pass = (ms: number) =>
@@ -112,6 +141,43 @@ describe("PetOverlay", () => {
     await pass(1_200);
     expect(pet.still()!.innerHTML).toBe(eyes);
     expect(pet.says()).toBe("Penguin stage 1, working");
+  });
+
+  it("comes back from the edge when a press follows a lost release", async () => {
+    const pet = await show();
+    await pet.hand("pointerdown", 0);
+    await pet.hand("pointermove", 60);
+    vi.mocked(repairPetWindowPosition).mockClear();
+    await pet.hand("pointerdown", 60);
+    await pass(5_000);
+    expect(repairPetWindowPosition).not.toHaveBeenCalled();
+    await pet.hand("pointerup", 60);
+    await pass(1_000);
+    expect(repairPetWindowPosition).toHaveBeenCalled();
+  });
+
+  it("is brought back from the edge when let go, not in the hand", async () => {
+    const pet = await show();
+    vi.mocked(repairPetWindowPosition).mockClear();
+    await pet.hand("pointerdown", 0);
+    await pet.hand("pointermove", 60);
+    windowMoved();
+    await pass(1_000);
+    expect(repairPetWindowPosition).not.toHaveBeenCalled();
+    await pet.hand("pointerup", 60);
+    await pass(1_000);
+    expect(repairPetWindowPosition).toHaveBeenCalled();
+    // Lifted again while that one still reads the screens.
+    const mayMove = vi.mocked(repairPetWindowPosition).mock.lastCall![1]!;
+    expect(mayMove()).toBe(true);
+    await pet.hand("pointerdown", 60);
+    expect(mayMove()).toBe(false);
+    vi.mocked(repairPetWindowPosition).mockClear();
+    // A press that never became a drag ends too.
+    await pet.hand("pointerup", 60);
+    expect(mayMove()).toBe(true);
+    await pass(1_000);
+    expect(repairPetWindowPosition).toHaveBeenCalled();
   });
 
   it.each(["sleeping", "constructor", ""])(

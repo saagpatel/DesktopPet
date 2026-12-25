@@ -5,8 +5,9 @@ import {
   EVENT_SETTINGS_CHANGED,
 } from "../../lib/events";
 import { repairPetWindowPosition } from "../../lib/petWindow";
-import { invokeMaybe, startDraggingSafe } from "../../lib/tauri";
+import { invokeMaybe } from "../../lib/tauri";
 import { useCalm } from "../../hooks/useCalm";
+import { useCarry } from "../../hooks/useCarry";
 import { defaultPet } from "../../hooks/usePet";
 import { useSaved } from "../../hooks/useSaved";
 import { useSettle } from "../../hooks/useSettle";
@@ -43,6 +44,8 @@ export function PetOverlay() {
   const moveRepairTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  /** From the press on: the hand decides where the window is. */
+  const heldRef = useRef(false);
   const lastInteractionAtRef = useRef(0);
   // Its own flag, not a stronger focus mode: focus turns every mood into idle,
   // and a still pet needs its mood to say anything at all.
@@ -77,26 +80,27 @@ export function PetOverlay() {
     shownPoseRef.current = pet.poseId;
   }, [pet.poseId]);
 
+  const isFree = useCallback(() => !heldRef.current, []);
+  const repairSoon = useCallback(() => {
+    if (moveRepairTimeoutRef.current) {
+      clearTimeout(moveRepairTimeoutRef.current);
+    }
+    moveRepairTimeoutRef.current = setTimeout(() => {
+      // In the hand it may go past the edge. It comes back when it is let go.
+      if (isFree()) void repairPetWindowPosition(getCurrentWindow(), isFree);
+    }, 180);
+  }, [isFree]);
+
   useEffect(() => {
     let cancelled = false;
     let unlisten = () => {};
 
-    const scheduleRepair = () => {
-      if (moveRepairTimeoutRef.current) {
-        clearTimeout(moveRepairTimeoutRef.current);
-      }
-      // Clamp after drag settles so edge drags still feel natural.
-      moveRepairTimeoutRef.current = setTimeout(() => {
-        void repairPetWindowPosition(currentWindow);
-      }, 180);
-    };
-
     const currentWindow = getCurrentWindow();
-    void repairPetWindowPosition(currentWindow);
+    void repairPetWindowPosition(currentWindow, isFree);
 
     currentWindow
       .onMoved(() => {
-        scheduleRepair();
+        repairSoon();
       })
       .then((fn) => {
         if (cancelled) {
@@ -116,7 +120,7 @@ export function PetOverlay() {
         clearTimeout(moveRepairTimeoutRef.current);
       }
     };
-  }, []);
+  }, [isFree, repairSoon]);
 
   useSettle(pet, readPet);
 
@@ -152,9 +156,13 @@ export function PetOverlay() {
     );
   }, [showPat, readPet, composedBehavior.interactionCooldownMs]);
 
-  const handleDrag = useCallback(() => {
-    startDraggingSafe();
-  }, []);
+  const carry = useCarry({
+    onHold: (held) => {
+      heldRef.current = held;
+      if (!held) repairSoon();
+    },
+    onPat: handleClick,
+  });
 
   useEffect(
     () => () => {
@@ -181,9 +189,8 @@ export function PetOverlay() {
 
   return (
     <div
-      className="w-full h-full flex items-center justify-center cursor-grab active:cursor-grabbing"
-      onClick={handleClick}
-      onMouseDown={handleDrag}
+      className="w-full h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none"
+      {...carry}
     >
       <div
         className={`${calm ? "" : `${animClass} ${budgetClass} ${composedBehavior.speciesIntensityClass}`} ${skinClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
