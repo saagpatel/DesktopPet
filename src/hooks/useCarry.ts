@@ -7,6 +7,7 @@ import {
   type PointerEvent,
 } from "react";
 import { LogicalPosition, getCurrentWindow } from "@tauri-apps/api/window";
+import { inTurn } from "../lib/windowTurns";
 
 /** A press that moves less than this is a pat, not a lift. */
 const LIFT_AFTER = 4;
@@ -26,6 +27,7 @@ interface Carried {
 interface Press {
   /** Another finger or a pen does not take part. */
   pointer: number;
+  kind: string;
   from: Point;
   /** Where the window was, once the system has said so. */
   window: Point | null;
@@ -62,34 +64,45 @@ export function useCarry({ onHold, onPat }: Carried) {
     };
     const send = () => {
       if (sending.current) return;
-      sending.current = sendAll().finally(() => {
+      sending.current = inTurn(sendAll).finally(() => {
         sending.current = null;
         if (wanted.current) send();
       });
     };
 
-    const place = ({ window, moved }: Press) => {
-      if (!window || !moved) return;
-      wanted.current = { x: window.x + moved.x, y: window.y + moved.y };
+    const placeOf = ({ window, moved }: Press) =>
+      window && moved && { x: window.x + moved.x, y: window.y + moved.y };
+    const place = (of: Press) => {
+      const to = placeOf(of);
+      if (!to) return;
+      wanted.current = to;
       send();
     };
 
-    const end = ({ pointerId }: PointerEvent<HTMLElement>) => {
-      if (!press.current || press.current.pointer !== pointerId) return;
+    const letGo = () => {
+      if (!press.current) return;
       press.current = null;
       callbacks.current.onHold(false);
+    };
+    const end = ({ pointerId }: PointerEvent<HTMLElement>) => {
+      if (press.current?.pointer === pointerId) letGo();
     };
 
     return {
       onPointerDown: async (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0) return;
-        // The last release may never have arrived: let go before taking hold.
+        // The last release may never have arrived: let go before taking hold. A new
+        // finger has a new number, but it is the first of its kind only when no other
+        // one is down.
         end(event);
+        if (event.isPrimary && press.current?.kind === event.pointerType)
+          letGo();
         if (press.current) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         dragged.current = false;
         const started: Press = {
           pointer: event.pointerId,
+          kind: event.pointerType,
           from: { x: event.screenX, y: event.screenY },
           window: null,
           moved: null,
@@ -97,16 +110,19 @@ export function useCarry({ onHold, onPat }: Carried) {
         press.current = started;
         callbacks.current.onHold(true);
         try {
-          // The last drag may still be on its way to where it was let go.
-          while (sending.current) await sending.current;
-          const current = getCurrentWindow();
-          const [position, scale] = await Promise.all([
-            current.outerPosition(),
-            current.scaleFactor(),
-          ]);
-          started.window = { x: position.x / scale, y: position.y / scale };
-          // A quick hand may have moved, or even let go, before the answer.
-          if (!press.current || press.current === started) place(started);
+          await inTurn(async () => {
+            const current = getCurrentWindow();
+            const [position, scale] = await Promise.all([
+              current.outerPosition(),
+              current.scaleFactor(),
+            ]);
+            started.window = { x: position.x / scale, y: position.y / scale };
+            // A quick hand may have moved, let go or even taken hold again before the
+            // answer. The next press waits until the pet is where this one left it.
+            if (!started.moved) return;
+            wanted.current = placeOf(started);
+            await sendAll();
+          });
         } catch (error) {
           console.warn("[petWindow:lift]", error);
         }

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { inTurn } from "../../lib/windowTurns";
 import { useCarry } from "../useCarry";
 
 const setPosition = vi.fn();
@@ -52,6 +53,8 @@ describe("useCarry", () => {
       buttons = kind === "pointerMove" ? 1 : 0,
       detail = 1,
       pointerId = 1,
+      isPrimary = undefined as boolean | undefined,
+      pointerType = "touch",
     } = {},
   ) => {
     await act(async () => {
@@ -63,7 +66,11 @@ describe("useCarry", () => {
         buttons,
         detail,
       });
-      Object.assign(event, { pointerId });
+      Object.assign(event, {
+        pointerId,
+        isPrimary: isPrimary ?? pointerId === 1,
+        pointerType,
+      });
       fireEvent(screen.getByTestId("pet"), event);
     });
   };
@@ -85,6 +92,23 @@ describe("useCarry", () => {
     await send("pointerUp", 50, 0);
     await send("pointerDown", 0, 0, second);
     expect(holds()).toEqual([true, false, true]);
+  });
+
+  it("lets go of a finger whose end never arrived when a new first one comes", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    // A mouse is the first of its own kind, and does not end the finger.
+    await send("pointerDown", 0, 0, {
+      pointerId: 3,
+      isPrimary: true,
+      pointerType: "mouse",
+    });
+    expect(holds()).toEqual([true]);
+    const next = { pointerId: 2, isPrimary: true };
+    await send("pointerDown", 0, 0, next);
+    expect(holds()).toEqual([true, false, true]);
+    await send("pointerMove", 10, 0, next);
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 410, y: 300 });
   });
 
   it("treats a press that hardly moves as a pat", async () => {
@@ -169,6 +193,36 @@ describe("useCarry", () => {
     expect(setPosition).not.toHaveBeenCalled();
     await act(async () => answer({ x: 800, y: 600 }));
     expect(setPosition).toHaveBeenCalledExactlyOnceWith({ x: 430, y: 310 });
+  });
+
+  it("does not lose it either when the next press comes before the answer", async () => {
+    // The window is where it was moved to last, and says so late.
+    let at = { x: 800, y: 600 };
+    setPosition.mockImplementation(async ({ x, y }) => {
+      at = { x: x * 2, y: y * 2 };
+    });
+    let answer = () => {};
+    outerPosition
+      .mockReturnValueOnce(new Promise((done) => (answer = () => done(at))))
+      .mockImplementation(async () => at);
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 30, 0);
+    await send("pointerUp", 30, 0);
+    await send("pointerDown", 30, 0);
+    await send("pointerMove", 35, 0);
+    await act(async () => answer());
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 435, y: 300 });
+  });
+
+  it("takes hold only after another move of the window has arrived", async () => {
+    let arrive = () => {};
+    void inTurn(() => new Promise<void>((done) => (arrive = done)));
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 10, 0);
+    expect(outerPosition).not.toHaveBeenCalled();
+    outerPosition.mockResolvedValue({ x: 900, y: 600 });
+    await act(async () => arrive());
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 460, y: 300 });
   });
 
   it("keeps the browser from dragging the picture instead", () => {
