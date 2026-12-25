@@ -180,7 +180,7 @@ fn flush(file: &File) -> io::Result<()> {
 }
 
 /// A new file that only its owner can open, from the moment it is there. What is there
-/// by now is never touched.
+/// by now is never touched. On Windows the folder decides who can open it.
 #[cfg(not(target_os = "macos"))]
 pub fn create_private(path: &Path) -> io::Result<File> {
     let mut options = File::options();

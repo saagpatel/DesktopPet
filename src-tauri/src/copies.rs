@@ -180,6 +180,20 @@ pub mod tests {
     }
 
     #[test]
+    fn data_that_is_damaged_twice_is_kept_twice() {
+        let folder = Folder::new();
+        for bytes in [b"{", b"["] {
+            fs::write(folder.file(), bytes).unwrap();
+            folder.check().unwrap();
+        }
+        let kept = folder
+            .moved()
+            .into_iter()
+            .map(|path| fs::read(path).unwrap());
+        assert_eq!(kept.collect::<std::collections::BTreeSet<_>>().len(), 2);
+    }
+
+    #[test]
     fn a_fresh_file_that_cannot_be_made_stops_the_start() {
         // Another program puts a file there at the last moment. It is not touched.
         let folder = Folder::with(b"{");
