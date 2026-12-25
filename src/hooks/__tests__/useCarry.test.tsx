@@ -21,9 +21,9 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 describe("useCarry", () => {
   const seen = {
+    onHold: vi.fn(),
     onLift: vi.fn(),
     onMove: vi.fn(),
-    onDrop: vi.fn(),
     onPat: vi.fn(),
   };
 
@@ -49,7 +49,12 @@ describe("useCarry", () => {
       | "click",
     screenX = 0,
     screenY = 0,
-    { button = 0, held = kind === "pointerMove", detail = 1 } = {},
+    {
+      button = 0,
+      buttons = kind === "pointerMove" ? 1 : 0,
+      detail = 1,
+      pointerId = 1,
+    } = {},
   ) => {
     await act(async () => {
       const event = new MouseEvent(kind.toLowerCase(), {
@@ -57,20 +62,40 @@ describe("useCarry", () => {
         screenX,
         screenY,
         button,
-        buttons: held ? 1 : 0,
+        buttons,
         detail,
       });
+      Object.assign(event, { pointerId });
       fireEvent(screen.getByTestId("pet"), event);
     });
   };
+
+  const holds = () => seen.onHold.mock.calls.map(([held]) => held);
+
+  it("follows the first finger only, until it is lifted", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    setPosition.mockClear();
+    const second = { pointerId: 2 };
+    await send("pointerDown", 200, 0, second);
+    await send("pointerMove", 300, 0, second);
+    await send("pointerUp", 300, 0, second);
+    expect(setPosition).not.toHaveBeenCalled();
+    expect(holds()).toEqual([true]);
+    await send("pointerMove", 50, 0);
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 450, y: 300 });
+    await send("pointerUp", 50, 0);
+    await send("pointerDown", 0, 0, second);
+    expect(holds()).toEqual([true, false, true]);
+  });
 
   it("treats a press that hardly moves as a pat", async () => {
     await send("pointerDown", 500, 500);
     await send("pointerMove", 502, 501);
     await send("pointerUp", 502, 501);
     await send("click", 502, 501);
+    expect(holds()).toEqual([true, false]);
     expect(seen.onLift).not.toHaveBeenCalled();
-    expect(seen.onDrop).not.toHaveBeenCalled();
     expect(setPosition).not.toHaveBeenCalled();
     expect(seen.onPat).toHaveBeenCalledTimes(1);
   });
@@ -83,17 +108,21 @@ describe("useCarry", () => {
     await send("pointerUp", 560, 520);
     await send("lostPointerCapture");
     await send("click", 560, 520);
-    expect(seen.onLift).toHaveBeenCalledTimes(1);
-    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    expect(holds()).toEqual([true, false]);
+    expect(seen.onLift).toHaveBeenCalledExactlyOnceWith({ x: 530, y: 480 });
+    expect(seen.onMove).toHaveBeenLastCalledWith({ x: 560, y: 520 });
     expect(seen.onPat).not.toHaveBeenCalled();
   });
 
-  it("lets go when the button is up but the release never arrived", async () => {
+  it.each([
+    ["no button", 0],
+    ["only another button", 2],
+  ])("lets go when %s is down and no release arrived", async (_, buttons) => {
     await send("pointerDown", 0, 0);
     await send("pointerMove", 40, 0);
     setPosition.mockClear();
-    await send("pointerMove", 90, 0, { held: false });
-    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    await send("pointerMove", 90, 0, { buttons });
+    expect(holds()).toEqual([true, false]);
     await send("pointerMove", 120, 0);
     expect(setPosition).not.toHaveBeenCalled();
   });
@@ -102,11 +131,11 @@ describe("useCarry", () => {
     await send("pointerDown", 0, 0);
     await send("pointerMove", 40, 0);
     await send("pointerDown", 40, 0);
-    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    expect(holds()).toEqual([true, false, true]);
     // The new press is one of its own: it can be a pat.
     await send("pointerUp", 40, 0);
     await send("click", 40, 0);
-    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    expect(holds()).toEqual([true, false, true, false]);
     expect(seen.onPat).toHaveBeenCalledTimes(1);
   });
 
@@ -114,14 +143,14 @@ describe("useCarry", () => {
     await send("pointerDown", 0, 0);
     await send("pointerMove", 40, 0);
     await send("pointerDown", 40, 0, { button: 2 });
-    expect(seen.onDrop).not.toHaveBeenCalled();
+    expect(holds()).toEqual([true]);
   });
 
   it("does not take a press that the system cancels for a pat", async () => {
     await send("pointerDown", 0, 0);
     await send("pointerCancel");
     expect(seen.onPat).not.toHaveBeenCalled();
-    expect(seen.onDrop).not.toHaveBeenCalled();
+    expect(holds()).toEqual([true, false]);
   });
 
   it("can be patted without a pointer, also after a drag", async () => {
@@ -190,8 +219,7 @@ describe("useCarry", () => {
     await send("pointerDown", 0, 0, { button: 2 });
     await send("pointerMove", 90, 90);
     await send("pointerUp", 90, 90);
-    expect(seen.onLift).not.toHaveBeenCalled();
-    expect(seen.onDrop).not.toHaveBeenCalled();
+    expect(holds()).toEqual([]);
     expect(seen.onPat).not.toHaveBeenCalled();
   });
 });

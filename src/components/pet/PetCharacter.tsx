@@ -75,7 +75,7 @@ export function PetCharacter({
       </span>
     );
   });
-  const name = `${species.name} stage ${stageIndex + 1}${calmMood ? `, ${MOOD_WORDS[calmMood]}` : ""}`;
+  const name = `${species.name} stage ${stageIndex + 1}${calmMood ? `, ${MOOD_WORDS[calmMood]}${patted ? ", smiling" : ""}` : ""}`;
   const look = `w-[210px] h-[210px] object-contain drop-shadow-[0_10px_14px_rgba(15,23,42,0.14)] ${calmMood ? "" : motionClass}`;
   const drawing =
     !calmMood && species.id === "penguin" && stageIndex === 2 ? (

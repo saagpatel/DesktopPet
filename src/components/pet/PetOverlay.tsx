@@ -5,9 +5,11 @@ import {
   EVENT_SETTINGS_CHANGED,
 } from "../../lib/events";
 import { repairPetWindowPosition } from "../../lib/petWindow";
-import { invokeMaybe, invokeOr, listenSafe } from "../../lib/tauri";
+import { invokeMaybe } from "../../lib/tauri";
 import { useCalm } from "../../hooks/useCalm";
 import { useCarry } from "../../hooks/useCarry";
+import { defaultPet } from "../../hooks/usePet";
+import { useSaved } from "../../hooks/useSaved";
 import { useSettle } from "../../hooks/useSettle";
 import { useSwing } from "../../hooks/useSwing";
 import { knownAccessories } from "../../pets/accessoryBehavior";
@@ -19,38 +21,22 @@ import { PetCharacter } from "./PetCharacter";
 
 const CALM_PAT_MS = 1200;
 
+const startSettings: Pick<
+  Settings,
+  "alwaysCalm" | "animationBudget" | "focusModeEnabled" | "quietModeEnabled"
+> = {
+  alwaysCalm: false,
+  animationBudget: "medium",
+  focusModeEnabled: false,
+  quietModeEnabled: true,
+};
+
 export function PetOverlay() {
-  const [pet, setPet] = useState<PetState>({
-    currentStage: 0,
-    animationState: "idle",
-    poseId: "",
-    accessories: [],
-    totalPomodoros: 0,
-    speciesId: "penguin",
-    evolutionThresholds: [0, 5, 15],
-    mood: "content",
-    energy: 80,
-    hunger: 20,
-    cleanliness: 80,
-    affection: 50,
-    personality: "balanced",
-    evolutionPath: "undetermined",
-    skin: "classic",
-    scene: "meadow",
-    lastInteraction: null,
-    lastCareUpdateAt: new Date().toISOString(),
-  });
-  const [settings, setSettings] = useState<
-    Pick<
-      Settings,
-      "alwaysCalm" | "animationBudget" | "focusModeEnabled" | "quietModeEnabled"
-    >
-  >({
-    alwaysCalm: false,
-    animationBudget: "medium",
-    focusModeEnabled: false,
-    quietModeEnabled: true,
-  });
+  const [settings] = useSaved(
+    "get_settings",
+    EVENT_SETTINGS_CHANGED,
+    startSettings,
+  );
   const [animOverride, setAnimOverride] = useState<
     PetState["animationState"] | null
   >(null);
@@ -58,16 +44,12 @@ export function PetOverlay() {
   const moveRepairTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  /** From the press on: the hand decides where the window is. */
   const heldRef = useRef(false);
   const lastInteractionAtRef = useRef(0);
-  const shownPoseRef = useRef("");
   // Its own flag, not a stronger focus mode: focus turns every mood into idle,
   // and a still pet needs its mood to say anything at all.
   const calm = useCalm(settings.alwaysCalm);
-  const calmRef = useRef(calm);
-  useEffect(() => {
-    calmRef.current = calm;
-  }, [calm]);
 
   const showPat = useCallback(() => {
     setAnimOverride("clicked");
@@ -77,133 +59,44 @@ export function PetOverlay() {
     // Moving, it wiggles. Still, only its eyes answer, so it gets longer to be seen.
     clickTimeoutRef.current = setTimeout(
       () => setAnimOverride(null),
-      calmRef.current ? CALM_PAT_MS : 400,
+      calm ? CALM_PAT_MS : 400,
     );
-  }, []);
+  }, [calm]);
 
-  useEffect(() => {
-    let changed = false;
-    invokeOr<PetState>("get_pet_state", undefined, {
-      currentStage: 0,
-      animationState: "idle",
-      poseId: "",
-      accessories: [],
-      totalPomodoros: 0,
-      speciesId: "penguin",
-      evolutionThresholds: [0, 5, 15],
-      mood: "content",
-      energy: 80,
-      hunger: 20,
-      cleanliness: 80,
-      affection: 50,
-      personality: "balanced",
-      evolutionPath: "undetermined",
-      skin: "classic",
-      scene: "meadow",
-      lastInteraction: null,
-      lastCareUpdateAt: new Date().toISOString(),
-    }).then((loaded) => {
-      // A change that came in meanwhile is newer than this answer.
-      if (changed) return;
-      shownPoseRef.current = loaded.poseId;
-      setPet(loaded);
-    });
-
-    let cancelled = false;
-    let unlisten = () => {};
-    listenSafe<PetState>(EVENT_PET_STATE_CHANGED, (event) => {
-      changed = true;
-      const next = event.payload;
-      // A pat from the panel arrives only here. The same pose can arrive twice.
-      if (
-        next.animationState === "clicked" &&
-        next.poseId !== shownPoseRef.current
-      ) {
+  const shownPoseRef = useRef("");
+  const [pet, readPet] = useSaved(
+    "get_pet_state",
+    EVENT_PET_STATE_CHANGED,
+    defaultPet,
+    ({ animationState, poseId }) => {
+      // The smile for a pat from the panel. The same pose can be told twice.
+      if (animationState === "clicked" && poseId !== shownPoseRef.current) {
         showPat();
       }
-      shownPoseRef.current = next.poseId;
-      setPet(next);
-    }).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, [showPat]);
-
+      shownPoseRef.current = poseId;
+    },
+  );
   useEffect(() => {
-    invokeOr<Settings>("get_settings", undefined, {
-      timerPreset: "standard",
-      notificationsEnabled: true,
-      toastNotificationsEnabled: false,
-      trayBadgeEnabled: true,
-      notificationWhitelist: ["session_complete"],
-      soundsEnabled: false,
-      soundVolume: 0.7,
-      quietModeEnabled: true,
-      focusModeEnabled: false,
-      alwaysCalm: false,
-      animationBudget: "medium",
-      enabledSeasonalPacks: [],
-      validatedSpeciesPacks: ["penguin"],
-      uiTheme: "sunrise",
-      petSkin: "classic",
-      petScene: "meadow",
-    }).then((loaded) =>
-      setSettings({
-        alwaysCalm: loaded.alwaysCalm,
-        animationBudget: loaded.animationBudget,
-        focusModeEnabled: loaded.focusModeEnabled,
-        quietModeEnabled: loaded.quietModeEnabled,
-      }),
-    );
+    shownPoseRef.current = pet.poseId;
+  }, [pet.poseId]);
 
-    let cancelled = false;
-    let unlisten = () => {};
-    listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
-      setSettings({
-        alwaysCalm: event.payload.alwaysCalm,
-        animationBudget: event.payload.animationBudget,
-        focusModeEnabled: event.payload.focusModeEnabled,
-        quietModeEnabled: event.payload.quietModeEnabled,
-      });
-    }).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, []);
-
+  const isFree = useCallback(() => !heldRef.current, []);
   const repairSoon = useCallback(() => {
     if (moveRepairTimeoutRef.current) {
       clearTimeout(moveRepairTimeoutRef.current);
     }
     moveRepairTimeoutRef.current = setTimeout(() => {
       // In the hand it may go past the edge. It comes back when it is let go.
-      const free = () => !heldRef.current;
-      if (free()) void repairPetWindowPosition(getCurrentWindow(), free);
+      if (isFree()) void repairPetWindowPosition(getCurrentWindow(), isFree);
     }, 180);
-  }, []);
+  }, [isFree]);
 
   useEffect(() => {
     let cancelled = false;
     let unlisten = () => {};
 
     const currentWindow = getCurrentWindow();
-    void repairPetWindowPosition(currentWindow);
+    void repairPetWindowPosition(currentWindow, isFree);
 
     currentWindow
       .onMoved(() => {
@@ -227,9 +120,9 @@ export function PetOverlay() {
         clearTimeout(moveRepairTimeoutRef.current);
       }
     };
-  }, [repairSoon]);
+  }, [isFree, repairSoon]);
 
-  useSettle(pet);
+  useSettle(pet, readPet);
 
   const species = getSpeciesPackById(pet.speciesId);
   const accessories = knownAccessories(pet.accessories);
@@ -258,22 +151,22 @@ export function PetOverlay() {
       return;
     }
     lastInteractionAtRef.current = now;
-    void invokeMaybe<PetState>("pet_interact", { action: "pet" });
-  }, [showPat, composedBehavior.interactionCooldownMs]);
+    void invokeMaybe<PetState>("pet_interact", { action: "pet" }).then(
+      (saved) => saved && readPet(),
+    );
+  }, [showPat, readPet, composedBehavior.interactionCooldownMs]);
 
   // Lifting always works; the swing is for moods that allow movement.
   const swing = useSwing(!calm && !settings.focusModeEnabled);
   const carry = useCarry({
-    onLift: ({ x, y }) => {
-      heldRef.current = true;
-      swing.grab(x, y);
-    },
-    onMove: ({ x, y }) => swing.carry(x, y),
-    onDrop: () => {
-      heldRef.current = false;
+    onHold: (held) => {
+      heldRef.current = held;
+      if (held) return;
       swing.release();
       repairSoon();
     },
+    onLift: ({ x, y }) => swing.grab(x, y),
+    onMove: ({ x, y }) => swing.carry(x, y),
     onPat: handleClick,
   });
 

@@ -81,6 +81,21 @@ describe("swing", () => {
     expect(swing.awake).toBe(false);
   });
 
+  it("sleeps in a still hand, keeps its pose and wakes with the hand", () => {
+    const swing = new Swing();
+    swing.grab();
+    swing.carry(3, 1);
+    run(swing, 0.4);
+    swing.carry(0, 0);
+    run(swing, 10);
+    expect(swing.awake).toBe(false);
+    expect(swing.hanging).toBe(true);
+    expect(swing.pose.stretch).toBeCloseTo(0.05, 2);
+    swing.carry(2, 0);
+    expect(swing.awake).toBe(true);
+    expect(last(run(swing, 0.4)).angle).toBeLessThan(-0.05);
+  });
+
   it("is asleep until someone touches it", () => {
     const swing = new Swing();
     swing.advance(1);

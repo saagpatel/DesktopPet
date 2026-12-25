@@ -15,7 +15,8 @@ export interface SwingHandle {
 
 /**
  * Moves an element like a weight on a string. The pose goes straight into CSS
- * variables, and frames are asked for only while something is still moving.
+ * variables, and frames are asked for only while something is still moving, also in
+ * the hand.
  */
 export function useSwing(enabled: boolean): SwingHandle {
   const swing = useRef(new Swing());
@@ -29,7 +30,8 @@ export function useSwing(enabled: boolean): SwingHandle {
     const target = element.current;
     if (!target) return;
     const { angle, feet, stretch, flap } = swing.current.pose;
-    const moving = swing.current.awake;
+    // A still hand keeps the pose; only at rest on the ground it goes away.
+    const moving = swing.current.awake || swing.current.hanging;
     target.toggleAttribute("data-swinging", moving);
     const values: Record<string, string> = {
       "--swing-angle": `${-angle}rad`,
@@ -64,7 +66,8 @@ export function useSwing(enabled: boolean): SwingHandle {
 
   const wake = useCallback(() => {
     if (frame.current) return;
-    last.current = performance.now();
+    // The frame before this one, so that the first step has a real length.
+    last.current = performance.now() - 1000 / 60;
     frame.current = requestAnimationFrame(tick);
   }, [tick]);
 
@@ -94,9 +97,10 @@ export function useSwing(enabled: boolean): SwingHandle {
       },
       carry: (x, y) => {
         hand.current = { x, y };
+        if (swing.current.hanging) wake();
       },
       release: () => {
-        if (!enabled) return;
+        if (!swing.current.hanging) return;
         swing.current.release();
         wake();
       },

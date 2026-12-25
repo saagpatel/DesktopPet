@@ -19,6 +19,9 @@ const FURTHEST = 1.25;
 const SQUASH_STIFFNESS = 420;
 const SQUASH_DAMPING = 17;
 
+/** How much longer the body gets while it hangs. */
+const HANG = 0.05;
+
 const FEET_FOLLOW = 9;
 const ASLEEP_BELOW = 2e-5;
 
@@ -73,17 +76,28 @@ export class Swing {
     this.spin += speed;
   }
 
+  /** In the hand, also when nothing moves any more. */
+  get hanging(): boolean {
+    return this.held;
+  }
+
+  /** False when the next step would change nothing that can be seen. */
   get awake(): boolean {
-    if (this.held) return true;
+    const speeds = this.held ? [this.handSpeed, this.bodySpeed] : [];
+    const travel = speeds.reduce((sum, { x, y }) => sum + x ** 2 + y ** 2, 0);
+    const stretch = this.stretch - (this.held ? HANG : 0);
     const swing =
       this.spin ** 2 / 2 + (GRAVITY / LENGTH) * (1 - Math.cos(this.angle));
     const squash =
-      this.stretchSpeed ** 2 / 2 + (SQUASH_STIFFNESS * this.stretch ** 2) / 2;
-    return swing + squash + (this.feet - this.angle) ** 2 > ASLEEP_BELOW;
+      this.stretchSpeed ** 2 / 2 + (SQUASH_STIFFNESS * stretch ** 2) / 2;
+    return (
+      travel + swing + squash + (this.feet - this.angle) ** 2 > ASLEEP_BELOW
+    );
   }
 
   get pose(): SwingPose {
-    if (!this.awake) return { angle: 0, feet: 0, stretch: 0, flap: 0 };
+    if (!this.held && !this.awake)
+      return { angle: 0, feet: 0, stretch: 0, flap: 0 };
     const effort = Math.abs(this.spin) * 0.12 + Math.abs(this.angle) * 0.7;
     return {
       angle: this.angle,
@@ -126,7 +140,7 @@ export class Swing {
     this.feet += (this.angle - this.feet) * FEET_FOLLOW * STEP;
 
     const hang = this.held
-      ? 0.05 + Math.max(-0.05, Math.min(0.09, -this.bodySpeed.y * 0.012))
+      ? HANG + Math.max(-0.05, Math.min(0.09, -this.bodySpeed.y * 0.012))
       : 0;
     this.stretchSpeed +=
       (SQUASH_STIFFNESS * (hang - this.stretch) -

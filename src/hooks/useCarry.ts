@@ -17,14 +17,18 @@ interface Point {
 }
 
 interface Carried {
+  /** True from the press on, false when it ends, whatever became of it. */
+  onHold: (held: boolean) => void;
+  /** The press became a drag. */
   onLift: (at: Point) => void;
   onMove: (at: Point) => void;
-  onDrop: () => void;
   /** A press that never became a drag, or one without a pointer. */
   onPat: () => void;
 }
 
 interface Press {
+  /** Another finger or a pen does not take part. */
+  pointer: number;
   from: Point;
   /** Where the window was, once the system has said so. */
   window: Point | null;
@@ -36,10 +40,10 @@ interface Press {
  * Drags the pet's window along with the pointer. macOS can drag a window by
  * itself, but then never says when it was let go, and a pet has to land.
  */
-export function useCarry({ onLift, onMove, onDrop, onPat }: Carried) {
-  const callbacks = useRef({ onLift, onMove, onDrop, onPat });
+export function useCarry({ onHold, onLift, onMove, onPat }: Carried) {
+  const callbacks = useRef({ onHold, onLift, onMove, onPat });
   useEffect(() => {
-    callbacks.current = { onLift, onMove, onDrop, onPat };
+    callbacks.current = { onHold, onLift, onMove, onPat };
   });
   const press = useRef<Press | null>(null);
   const dragged = useRef(false);
@@ -73,25 +77,28 @@ export function useCarry({ onLift, onMove, onDrop, onPat }: Carried) {
       send();
     };
 
-    const end = () => {
-      const { current } = press;
+    const end = ({ pointerId }: PointerEvent<HTMLElement>) => {
+      if (!press.current || press.current.pointer !== pointerId) return;
       press.current = null;
-      if (current?.moved) callbacks.current.onDrop();
+      callbacks.current.onHold(false);
     };
 
     return {
       onPointerDown: async (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0) return;
         // The last release may never have arrived: let go before taking hold.
-        end();
+        end(event);
+        if (press.current) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         dragged.current = false;
         const started: Press = {
+          pointer: event.pointerId,
           from: { x: event.screenX, y: event.screenY },
           window: null,
           moved: null,
         };
         press.current = started;
+        callbacks.current.onHold(true);
         try {
           // The last drag may still be on its way to where it was let go.
           while (sending.current) await sending.current;
@@ -109,9 +116,10 @@ export function useCarry({ onLift, onMove, onDrop, onPat }: Carried) {
       },
       onPointerMove: (event: PointerEvent<HTMLElement>) => {
         const { current } = press;
-        if (!current) return;
+        if (!current || current.pointer !== event.pointerId) return;
         // The release never arrived, for example over another app's window.
-        if (event.buttons === 0) return end();
+        // Another button may be down.
+        if ((event.buttons & 1) === 0) return end(event);
         const at = { x: event.screenX, y: event.screenY };
         const moved = { x: at.x - current.from.x, y: at.y - current.from.y };
         if (!current.moved) {
