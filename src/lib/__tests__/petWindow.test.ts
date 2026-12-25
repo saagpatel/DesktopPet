@@ -1,5 +1,38 @@
-import { describe, expect, it } from "vitest";
-import { clampWindowRectToVisibleArea } from "../petWindow";
+import {
+  availableMonitors,
+  type Monitor,
+  type Window,
+} from "@tauri-apps/api/window";
+import { describe, expect, it, vi } from "vitest";
+import {
+  clampWindowRectToVisibleArea,
+  repairPetWindowPosition,
+} from "../petWindow";
+
+vi.mock("@tauri-apps/api/window", () => ({
+  PhysicalPosition: class {},
+  availableMonitors: vi.fn(),
+}));
+
+describe("petWindow repair", () => {
+  it.each([true, false])(
+    "asks right before it moves the window (may move: %s)",
+    async (free) => {
+      const size = { width: 1440, height: 900 };
+      vi.mocked(availableMonitors).mockResolvedValue([
+        { workArea: { position: { x: 0, y: 0 }, size } } as Monitor,
+      ]);
+      const setPosition = vi.fn();
+      const target = {
+        outerPosition: async () => ({ x: -100, y: 100 }),
+        outerSize: async () => ({ width: 380, height: 380 }),
+        setPosition,
+      } as unknown as Window;
+      expect(await repairPetWindowPosition(target, () => free)).toBe(free);
+      expect(setPosition).toHaveBeenCalledTimes(free ? 1 : 0);
+    },
+  );
+});
 
 describe("petWindow visibility clamp", () => {
   it("keeps an already visible window in place", () => {

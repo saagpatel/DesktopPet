@@ -1,0 +1,196 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useCarry } from "../useCarry";
+
+const setPosition = vi.fn();
+const outerPosition = vi.fn();
+vi.mock("@tauri-apps/api/window", () => ({
+  LogicalPosition: class {
+    constructor(
+      readonly x: number,
+      readonly y: number,
+    ) {}
+  },
+  getCurrentWindow: () => ({
+    // A Retina screen: 800, 600 in real pixels is 400, 300 in points.
+    outerPosition: () => outerPosition(),
+    scaleFactor: async () => 2,
+    setPosition,
+  }),
+}));
+
+describe("useCarry", () => {
+  const seen = {
+    onLift: vi.fn(),
+    onDrop: vi.fn(),
+    onPat: vi.fn(),
+  };
+
+  function Pet() {
+    return <div data-testid="pet" {...useCarry(seen)} />;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setPosition.mockResolvedValue(undefined);
+    outerPosition.mockResolvedValue({ x: 800, y: 600 });
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    render(<Pet />);
+  });
+
+  const send = async (
+    kind:
+      | "pointerDown"
+      | "pointerMove"
+      | "pointerUp"
+      | "pointerCancel"
+      | "lostPointerCapture"
+      | "click",
+    screenX = 0,
+    screenY = 0,
+    { button = 0, held = kind === "pointerMove", detail = 1 } = {},
+  ) => {
+    await act(async () => {
+      const event = new MouseEvent(kind.toLowerCase(), {
+        bubbles: true,
+        screenX,
+        screenY,
+        button,
+        buttons: held ? 1 : 0,
+        detail,
+      });
+      fireEvent(screen.getByTestId("pet"), event);
+    });
+  };
+
+  it("treats a press that hardly moves as a pat", async () => {
+    await send("pointerDown", 500, 500);
+    await send("pointerMove", 502, 501);
+    await send("pointerUp", 502, 501);
+    await send("click", 502, 501);
+    expect(seen.onLift).not.toHaveBeenCalled();
+    expect(seen.onDrop).not.toHaveBeenCalled();
+    expect(setPosition).not.toHaveBeenCalled();
+    expect(seen.onPat).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the window under the hand and says when it is let go", async () => {
+    await send("pointerDown", 500, 500);
+    await send("pointerMove", 530, 480);
+    await send("pointerMove", 560, 520);
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 460, y: 320 });
+    await send("pointerUp", 560, 520);
+    await send("lostPointerCapture");
+    await send("click", 560, 520);
+    expect(seen.onLift).toHaveBeenCalledTimes(1);
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    expect(seen.onPat).not.toHaveBeenCalled();
+  });
+
+  it("lets go when the button is up but the release never arrived", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    setPosition.mockClear();
+    await send("pointerMove", 90, 0, { held: false });
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    await send("pointerMove", 120, 0);
+    expect(setPosition).not.toHaveBeenCalled();
+  });
+
+  it("lets go first when a press follows a release that never arrived", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerDown", 40, 0);
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    // The new press is one of its own: it can be a pat.
+    await send("pointerUp", 40, 0);
+    await send("click", 40, 0);
+    expect(seen.onDrop).toHaveBeenCalledTimes(1);
+    expect(seen.onPat).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps hold when another button is pressed on the way", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerDown", 40, 0, { button: 2 });
+    expect(seen.onDrop).not.toHaveBeenCalled();
+  });
+
+  it("does not take a press that the system cancels for a pat", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerCancel");
+    expect(seen.onPat).not.toHaveBeenCalled();
+    expect(seen.onDrop).not.toHaveBeenCalled();
+  });
+
+  it("can be patted without a pointer, also after a drag", async () => {
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerUp", 40, 0);
+    await send("click", 0, 0, { detail: 0 });
+    expect(seen.onPat).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not lose a drag that is over before the window answers", async () => {
+    let answer = (_: { x: number; y: number }) => {};
+    outerPosition.mockReturnValueOnce(
+      new Promise((done) => {
+        answer = done;
+      }),
+    );
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 30, 10);
+    await send("pointerUp", 30, 10);
+    expect(setPosition).not.toHaveBeenCalled();
+    await act(async () => answer({ x: 800, y: 600 }));
+    expect(setPosition).toHaveBeenCalledExactlyOnceWith({ x: 430, y: 310 });
+  });
+
+  it("keeps the browser from dragging the picture instead", () => {
+    const event = new MouseEvent("dragstart", {
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(screen.getByTestId("pet"), event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("skips to the newest place when the window is slow to move", async () => {
+    let finish = () => {};
+    setPosition.mockImplementationOnce(
+      () => new Promise<void>((done) => (finish = done)),
+    );
+    await send("pointerDown", 0, 0);
+    for (const x of [10, 20, 30, 40]) await send("pointerMove", x, 0);
+    expect(setPosition).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(setPosition).toHaveBeenCalledTimes(2);
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 440, y: 300 });
+  });
+
+  it("starts from where the last drag ends, not from where it still is", async () => {
+    let finish = () => {};
+    setPosition.mockImplementationOnce(
+      () => new Promise<void>((done) => (finish = done)),
+    );
+    await send("pointerDown", 0, 0);
+    await send("pointerMove", 40, 0);
+    await send("pointerUp", 40, 0);
+    outerPosition.mockClear();
+    await send("pointerDown", 40, 0);
+    await send("pointerMove", 50, 0);
+    expect(outerPosition).not.toHaveBeenCalled();
+    outerPosition.mockResolvedValue({ x: 880, y: 600 });
+    await act(async () => finish());
+    expect(setPosition).toHaveBeenLastCalledWith({ x: 450, y: 300 });
+  });
+
+  it("ignores the other mouse buttons", async () => {
+    await send("pointerDown", 0, 0, { button: 2 });
+    await send("pointerMove", 90, 90);
+    await send("pointerUp", 90, 90);
+    expect(seen.onLift).not.toHaveBeenCalled();
+    expect(seen.onDrop).not.toHaveBeenCalled();
+    expect(seen.onPat).not.toHaveBeenCalled();
+  });
+});
