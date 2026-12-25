@@ -65,7 +65,10 @@ fn keep(file: &Path, bytes: &[u8], flush: &Flush) -> io::Result<PathBuf> {
             _ => Ok(()),
         }
     };
-    fill().inspect_err(|_| drop(fs::remove_file(&kept)))?;
+    let filled = fill();
+    // Windows does not remove a file that is open.
+    drop(copy);
+    filled.inspect_err(|_| drop(fs::remove_file(&kept)))?;
     Ok(kept)
 }
 
