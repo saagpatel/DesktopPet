@@ -66,6 +66,13 @@ fn decode_store_value<T: DeserializeOwned + Default>(
         .unwrap_or_else(|| Ok(T::default()))
 }
 
+/// For what the app only notes for the next quest. A backup goes without it.
+fn value_or_default<T: DeserializeOwned + Default>(value: Option<serde_json::Value>) -> T {
+    value
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default()
+}
+
 fn load_snapshot(app: &AppHandle) -> Result<AppSnapshot, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
     snapshot_from_store(|key| store.get(key))
@@ -105,19 +112,10 @@ fn snapshot_from_store(
         pet_active_quest: decode_store_value(get("pet_active_quest"), "pet_active_quest")?,
         focus_guardrail_events: vec![],
         achievement_state: decode_store_value(get("achievement_state"), "achievement_state")?,
-        quest_recent_focus: decode_store_value(
-            get("pet_recent_focus_progress"),
-            "pet_recent_focus_progress",
-        )?,
-        quest_recent_care: decode_store_value(
-            get("pet_recent_care_progress"),
-            "pet_recent_care_progress",
-        )?,
-        quest_last_kind: decode_store_value(get("pet_last_quest_kind"), "pet_last_quest_kind")?,
-        quest_last_roll_at: decode_store_value(
-            get("pet_last_quest_roll_at"),
-            "pet_last_quest_roll_at",
-        )?,
+        quest_recent_focus: value_or_default(get("pet_recent_focus_progress")),
+        quest_recent_care: value_or_default(get("pet_recent_care_progress")),
+        quest_last_kind: value_or_default(get("pet_last_quest_kind")),
+        quest_last_roll_at: value_or_default(get("pet_last_quest_roll_at")),
         break_events: decode_store_value(get("break_events"), "break_events")?,
     })
 }
@@ -428,6 +426,7 @@ mod tests {
         let saved = snapshot_entries(AppSnapshot::default());
         let mut saved: Vec<_> = saved.iter().map(|(key, _)| key.as_str()).collect();
         saved.retain(|key| !["schema_version", "focus_guardrail_events"].contains(key));
+        saved.retain(|key| !key.starts_with("pet_last_") && !key.starts_with("pet_recent_"));
         let mut checked: Vec<_> = crate::storage::ENTRIES
             .iter()
             .map(|(key, _)| *key)

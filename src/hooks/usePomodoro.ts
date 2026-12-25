@@ -200,6 +200,10 @@ export function usePomodoro() {
     })();
   }, [state.phase, state.sessionId]);
 
+  // A save holds the time left and the moment it was true, and the time since then
+  // is taken off after a restart. So a running timer needs no save each second. One
+  // a minute limits what a change of the computer's clock can do.
+  const minutesLeft = Math.ceil(state.secondsLeft / 60);
   useEffect(() => {
     if (!hydrated) return;
     invokeQuiet("save_timer_runtime", {
@@ -214,7 +218,16 @@ export function usePomodoro() {
         lastUpdatedAt: new Date().toISOString(),
       },
     });
-  }, [hydrated, paused, state]);
+  }, [
+    hydrated,
+    minutesLeft,
+    paused,
+    state.phase,
+    state.totalSeconds,
+    state.sessionId,
+    state.sessionsCompleted,
+    state.preset,
+  ]);
 
   // Tick timer
   useEffect(() => {

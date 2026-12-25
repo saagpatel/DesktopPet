@@ -82,6 +82,12 @@ impl Store {
             .transpose()
     }
 
+    /// For what nobody would miss: a value that does not fit counts as none, and the
+    /// next one takes its place.
+    pub fn read_if_it_fits<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        self.read(key).ok().flatten()
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.0.data().entries.contains_key(key)
     }
@@ -418,6 +424,35 @@ mod tests {
         let saved = recv.recv_timeout(Duration::from_secs(10));
         saved.expect("a command waited for the disk").unwrap();
         store.save_changes();
+        assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 2);
+    }
+
+    /// A save that had to wait writes what is there when its turn comes, not what was.
+    #[test]
+    fn an_older_version_never_lands_after_a_newer_one() {
+        let folder = Folder::with(b"{}");
+        let store = store(&folder);
+        store.set("coins", json!(1));
+        let (writing, is_writing) = std::sync::mpsc::channel();
+        let (go_on, may_go_on) = std::sync::mpsc::channel();
+        let same = store.clone();
+        thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                same.0.save(true, |file, bytes| {
+                    writing.send(()).unwrap();
+                    may_go_on.recv().unwrap();
+                    file.write_all(bytes)
+                })
+            });
+            is_writing.recv().unwrap();
+            let second = scope.spawn(|| store.save());
+            // Time for the second save to begin and wait.
+            thread::sleep(QUIET / 2);
+            store.set("coins", json!(2));
+            go_on.send(()).unwrap();
+            first.join().unwrap().unwrap();
+            second.join().unwrap().unwrap();
+        });
         assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 2);
     }
 

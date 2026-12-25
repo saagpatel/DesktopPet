@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { usePomodoro } from "../usePomodoro";
+import type { TimerRuntimeState } from "../../store/types";
 
 // Mock Tauri modules
 vi.mock("@tauri-apps/api/core");
@@ -447,5 +448,158 @@ describe("usePomodoro", () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
     expect(result.current.secondsLeft).toBe(89);
+  });
+
+  describe("saves", () => {
+    const settle = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+    async function seconds(count: number) {
+      for (let second = 0; second < count; second += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_000);
+        });
+      }
+    }
+
+    async function saves() {
+      const { invokeQuiet } = await import("../../lib/tauri");
+      return vi
+        .mocked(invokeQuiet)
+        .mock.calls.filter(([command]) => command === "save_timer_runtime")
+        .map(([, args]) => args!.runtime as TimerRuntimeState);
+    }
+
+    async function lastSave() {
+      return (await saves()).slice(-1)[0];
+    }
+
+    /** Starts the app again. The backend takes off the time since the save. */
+    async function startAgain(saved: TimerRuntimeState) {
+      const { invokeMaybe } = await import("../../lib/tauri");
+      const elapsed = Math.floor(
+        (Date.now() - Date.parse(saved.lastUpdatedAt)) / 1_000,
+      );
+      vi.mocked(invokeMaybe).mockResolvedValueOnce({
+        ...saved,
+        secondsLeft: Math.max(0, saved.secondsLeft - elapsed),
+        lastUpdatedAt: new Date().toISOString(),
+      } as never);
+      const timer = renderHook(() => usePomodoro());
+      await settle();
+      return timer;
+    }
+
+    async function startTimer() {
+      vi.useFakeTimers();
+      const timer = renderHook(() => usePomodoro());
+      await settle();
+      await act(async () => {
+        await timer.result.current.start();
+      });
+      return timer;
+    }
+
+    it("a running timer once a minute, not each second", async () => {
+      await startTimer();
+      const before = (await saves()).length;
+      await seconds(59);
+      expect(await saves()).toHaveLength(before);
+      await seconds(9 * 60 + 1);
+      expect(await saves()).toHaveLength(before + 10);
+    });
+
+    it("a pause and its end at once, with the exact time left", async () => {
+      const { result } = await startTimer();
+      await seconds(25);
+      act(() => result.current.pause());
+      expect(await lastSave()).toMatchObject({
+        paused: true,
+        secondsLeft: 1_475,
+      });
+      await seconds(300);
+      act(() => result.current.resume());
+      expect(await lastSave()).toMatchObject({
+        paused: false,
+        secondsLeft: 1_475,
+      });
+    });
+
+    it("each new phase, a reset and a preset at once", async () => {
+      const { result } = await startTimer();
+      expect(await lastSave()).toMatchObject({
+        phase: "work",
+        secondsLeft: 1_500,
+        sessionId: "session-123",
+      });
+      await seconds(1_500);
+      expect(await lastSave()).toMatchObject({
+        phase: "celebrating",
+        sessionsCompleted: 1,
+      });
+      await seconds(3);
+      expect(await lastSave()).toMatchObject({
+        phase: "break",
+        secondsLeft: 300,
+      });
+      await seconds(7);
+      act(() => result.current.reset());
+      expect(await lastSave()).toMatchObject({
+        phase: "idle",
+        secondsLeft: 1_500,
+        sessionId: null,
+      });
+      act(() => result.current.setPreset("short"));
+      expect(await lastSave()).toMatchObject({
+        preset: "short",
+        secondsLeft: 900,
+      });
+    });
+
+    it("the end of a break at once", async () => {
+      await startTimer();
+      await seconds(1_500 + 3 + 300);
+      expect(await lastSave()).toMatchObject({
+        phase: "idle",
+        secondsLeft: 1_500,
+      });
+    });
+
+    // 59 seconds after a save is the worst moment to end.
+    it.each([1, 59, 60, 61, 119, 754])(
+      "nothing is lost when the app ends after %i seconds",
+      async (ranFor) => {
+        const first = await startTimer();
+        await seconds(ranFor);
+        first.unmount();
+        const saved = await lastSave();
+
+        vi.setSystemTime(Date.now() + 40_000);
+        const second = await startAgain(saved);
+        await seconds(1);
+        expect(second.result.current).toMatchObject({
+          phase: "work",
+          sessionId: "session-123",
+          secondsLeft: 1_500 - ranFor - 41,
+        });
+      },
+    );
+
+    it("a session that ended while the app was closed still counts", async () => {
+      const { invokeMaybe } = await import("../../lib/tauri");
+      const first = await startTimer();
+      await seconds(59);
+      first.unmount();
+      const saved = await lastSave();
+
+      vi.setSystemTime(Date.now() + 1_600_000);
+      await startAgain(saved);
+      await seconds(1);
+      expect(invokeMaybe).toHaveBeenCalledWith("complete_pomodoro", {
+        sessionId: "session-123",
+      });
+    });
   });
 });

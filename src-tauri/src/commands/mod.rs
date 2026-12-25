@@ -5,6 +5,7 @@ pub mod customization;
 mod damaged_entries;
 pub mod goals;
 pub mod maintenance;
+pub mod panel;
 pub mod pet;
 pub mod pomodoro;
 pub mod power;

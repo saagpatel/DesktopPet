@@ -78,7 +78,9 @@ pub fn run() {
             commands::maintenance::get_app_diagnostics,
             commands::maintenance::get_damaged_data,
             commands::tray::set_tray_badge,
+            commands::panel::show_panel,
         ])
+        .on_window_event(commands::panel::hide_instead_of_close)
         .setup(|app| {
             // Build system tray
             let show_pet = MenuItem::with_id(app, "show_pet", "Show Pet", true, None::<&str>)?;
@@ -131,12 +133,7 @@ pub fn run() {
                             let _ = w.set_focus();
                         }
                     }
-                    "show_panel" => {
-                        if let Some(w) = app.get_webview_window("panel") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
+                    "show_panel" => commands::panel::show(app),
                     "start_pomodoro" => {
                         let _ = app.emit(EVENT_TRAY_TIMER_START, ());
                     }
@@ -170,12 +167,7 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        let app = tray.app_handle();
-                        if let Some(w) = app.get_webview_window("panel") {
-                            let _ = w.unminimize();
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
+                        commands::panel::show(tray.app_handle());
                     }
                 })
                 .build(app)?;
@@ -194,5 +186,9 @@ pub fn run() {
     if let Err(error) = ready {
         start_alert::stop(&error);
     }
-    app.run(|app, event| storage::save_at_exit(app, &event));
+    app.run(|app, event| {
+        commands::panel::show_from_the_dock(app, &event);
+        commands::timer_runtime::save_at_exit(app, &event);
+        storage::save_at_exit(app, &event);
+    });
 }
