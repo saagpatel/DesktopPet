@@ -1,23 +1,18 @@
 //! The private folder `store.copies` beside the app's saved data. What cannot be
-//! read is kept there. A lock on the saved file lets only one copy of the app
-//! have the data open.
+//! read is kept there.
 
 use std::{
     collections::BTreeMap,
-    fs::{self, File, TryLockError},
+    fs::{self, File},
     io::{self, ErrorKind, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
-    thread,
-    time::{Duration, Instant},
 };
 
 use serde_json::Value;
 
-/// How long a start waits for another copy of the app that is about to end.
-const LOCK_WAIT: Duration = Duration::from_secs(2);
-
-const CANNOT_BE_READ: &str = "Your saved data cannot be read or must not be changed";
+const CANNOT_BE_READ: &str =
+    "Your saved data cannot be read or must not be changed. It is as it was";
 const CANNOT_BE_STORED: &str = "Your data cannot be stored";
 
 /// Sorted, so that the file always has the same order.
@@ -35,8 +30,6 @@ pub struct Copies {
     flush: Flush,
     /// Whether the names beside the file are on the disk.
     names_are_flushed: AtomicBool,
-    /// Held as long as the app has the data open. A second one gets an error.
-    _only_one: File,
 }
 
 impl Copies {
@@ -51,10 +44,8 @@ impl Copies {
         let copies = Self::open(file, flush)?;
         let bytes =
             fs::read(&copies.file).map_err(|error| explain(error, CANNOT_BE_READ, &copies.file))?;
-        // Just made, or cut short to nothing. Only the one that has the lock can tell,
-        // because another start may have made the file a moment ago.
+        // Just made, or cut short to nothing. The first save fills it.
         let entries = if bytes.is_empty() {
-            copies.write_first()?;
             Entries::new()
         } else {
             copies.entries_of(&bytes)?
@@ -64,38 +55,29 @@ impl Copies {
 
     fn open(file: PathBuf, flush: Flush) -> io::Result<Self> {
         let folder = file.with_extension("copies");
-        let unusable = |error| explain(error, "The folder for copies cannot be used", &folder);
+        let unusable = |error| {
+            explain(
+                error,
+                "The folder for copies cannot be used. Your saved data is as it was",
+                &folder,
+            )
+        };
         #[cfg(unix)]
         let copies_dir = make_private(&folder).map_err(unusable)?;
         #[cfg(not(unix))]
         make_private(&folder).map_err(unusable)?;
         let closed = |error| explain(error, CANNOT_BE_READ, &file);
-        let store = match open_store(&file).map_err(closed)? {
-            Some(store) => store,
-            None => match create_new(&file) {
-                Ok(store) => store,
+        if open_store(&file).map_err(closed)?.is_none() {
+            match create_new(&file) {
+                Ok(_) => {}
                 // Not over a file that got the name in the meantime.
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => open_store(&file)
-                    .and_then(|store| store.ok_or(ErrorKind::NotFound.into()))
-                    .map_err(closed)?,
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                    open_store(&file).map_err(closed)?;
+                }
                 Err(error) => return Err(explain(error, CANNOT_BE_STORED, &file)),
-            },
-        };
-        // On Windows a lock keeps everyone from reading and writing the file, the app
-        // itself included. So there it is on a file of its own.
-        #[cfg(not(unix))]
-        let store = {
-            drop(store);
-            let mut options = File::options();
-            options.write(true).create(true).truncate(false);
-            options.open(folder.join("lock")).map_err(unusable)?
-        };
-        let only_one = lock(store).map_err(|error| match error.kind() {
-            ErrorKind::WouldBlock => error,
-            _ => closed(error),
-        })?;
+            }
+        }
         Ok(Self {
-            _only_one: only_one,
             file,
             folder,
             #[cfg(unix)]
@@ -105,24 +87,11 @@ impl Copies {
         })
     }
 
-    /// The first content of an empty file. If this fails, the next start finds it empty
-    /// or, at worst, keeps a copy of half of it.
-    fn write_first(&self) -> io::Result<()> {
-        File::options()
-            .write(true)
-            .open(&self.file)
-            .and_then(|mut file| {
-                file.write_all(b"{}")?;
-                (self.flush)(&self.file, &file)
-            })
-            .map_err(|error| explain(error, CANNOT_BE_STORED, &self.file))
-    }
-
     /// Without any entries when the bytes are not a JSON object. Then they are kept.
     fn entries_of(&self, bytes: &[u8]) -> io::Result<Entries> {
         serde_json::from_slice(bytes).or_else(|error| {
             let kept = self.keep("damaged", bytes).map_err(|error| {
-                let text = "Your saved data is damaged, and a copy of it could not be stored";
+                let text = "Your saved data is damaged, and a copy of it could not be stored. It is as it was";
                 explain(error, text, &self.file)
             })?;
             eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
@@ -206,7 +175,7 @@ fn explain(error: io::Error, text: &str, path: &Path) -> io::Error {
     let path = path.display();
     io::Error::new(
         error.kind(),
-        format!("{text}. Nothing was changed. Look here: {path}\n\n({error})"),
+        format!("{text}. Look here: {path}\n\n({error})"),
     )
 }
 
@@ -215,7 +184,7 @@ fn is_link(path: &Path) -> bool {
 }
 
 /// The saved file, if it is there. A pipe or a device is refused, and opening one
-/// does not wait. A link is followed, so that two names of one file share the lock.
+/// does not wait.
 fn open_store(path: &Path) -> io::Result<Option<File>> {
     let mut options = File::options();
     options.read(true).write(true);
@@ -269,39 +238,6 @@ fn unlink_in(folder: &File, name: &str) -> io::Result<()> {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }
-}
-
-/// The lock ends with the app, also after a crash.
-fn lock(file: File) -> io::Result<File> {
-    let end = Instant::now() + LOCK_WAIT;
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(TryLockError::Error(error)) if has_no_locks(&error) => {
-                eprintln!("This drive has no locks. Do not open the app twice: {error}");
-                return Ok(file);
-            }
-            Err(TryLockError::Error(error)) => return Err(error),
-            Err(TryLockError::WouldBlock) if Instant::now() >= end => {
-                return Err(io::Error::new(
-                    ErrorKind::WouldBlock,
-                    "Desktop Pet is already open.",
-                ))
-            }
-            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(50)),
-        }
-    }
-}
-
-fn has_no_locks(error: &io::Error) -> bool {
-    #[cfg(unix)]
-    if [libc::ENOTSUP, libc::EOPNOTSUPP]
-        .map(Some)
-        .contains(&error.raw_os_error())
-    {
-        return true;
-    }
-    error.kind() == ErrorKind::Unsupported
 }
 
 /// Makes the folder if it is not there, and closes it to everybody else before
@@ -455,7 +391,6 @@ pub mod tests {
             let mut names: Vec<_> = fs::read_dir(self.copies())
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                .filter(|name| name != "lock")
                 .collect();
             names.sort();
             names
@@ -499,29 +434,15 @@ pub mod tests {
         let file = folder.0.join("not there yet/store.json");
         let (_copies, entries) = Copies::check(file.clone()).unwrap();
         assert!(entries.is_empty());
-        assert_eq!(fs::read(&file).unwrap(), b"{}");
+        assert_eq!(fs::read(&file).unwrap(), b"");
     }
 
-    /// Another start has made the file and ended before it wrote anything.
+    /// Another start has made the file and ended before its first save.
     #[test]
     fn an_empty_file_is_a_new_one() {
         let folder = Folder::with(b"");
         let (_copies, entries) = Copies::check(folder.file()).unwrap();
         assert!(entries.is_empty());
-        assert_eq!(folder.copy_names(), NONE);
-        assert_eq!(fs::read(folder.file()).unwrap(), b"{}");
-    }
-
-    /// The first content does not get to the disk. The next start makes up for it.
-    #[test]
-    fn a_first_write_that_fails_stops_only_this_start() {
-        let folder = Folder::new();
-        let flush = |_: &Path, _: &File| Err(io::Error::other("no flush"));
-        let error = Copies::check_with(folder.file(), Box::new(flush))
-            .err()
-            .unwrap();
-        assert!(error.to_string().contains(CANNOT_BE_STORED), "{error}");
-        folder.check().unwrap();
         assert_eq!(folder.copy_names(), NONE);
     }
 
@@ -611,47 +532,6 @@ pub mod tests {
         assert_eq!(folder.copy_names(), NONE);
     }
 
-    #[test]
-    fn only_one_at_a_time() {
-        let folder = Folder::new();
-        let first = folder.check().unwrap();
-        let error = folder.check().err().unwrap();
-        assert_eq!(error.kind(), ErrorKind::WouldBlock);
-        // It is about to end: the next one waits a moment.
-        let ending = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(300));
-            drop(first);
-        });
-        folder.check().unwrap();
-        ending.join().unwrap();
-    }
-
-    /// Two names of one file are one store, so the second open is refused.
-    #[cfg(unix)]
-    #[test]
-    fn two_links_to_one_file_share_the_lock() {
-        let shared = Folder::with(b"{\"coins\": 5}");
-        let one = Folder::new();
-        let two = Folder::new();
-        std::os::unix::fs::symlink(shared.file(), one.file()).unwrap();
-        std::os::unix::fs::symlink(shared.file(), two.file()).unwrap();
-        let _first = Copies::check(one.file()).unwrap();
-        let error = Copies::check(two.file()).err().unwrap();
-        assert_eq!(error.kind(), ErrorKind::WouldBlock);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn only_a_drive_without_locks_does_without_one() {
-        for code in [libc::ENOTSUP, libc::EOPNOTSUPP] {
-            assert!(has_no_locks(&io::Error::from_raw_os_error(code)));
-        }
-        assert!(has_no_locks(&ErrorKind::Unsupported.into()));
-        for code in [libc::EIO, libc::EACCES] {
-            assert!(!has_no_locks(&io::Error::from_raw_os_error(code)));
-        }
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_link_that_leads_nowhere_stops_the_start_and_stays() {
@@ -673,11 +553,11 @@ pub mod tests {
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         let (send, recv) = std::sync::mpsc::channel();
         let file = folder.file();
-        thread::spawn(move || {
+        std::thread::spawn(move || {
             let _ = send.send(Copies::check(file));
         });
         let checked = recv
-            .recv_timeout(Duration::from_secs(2))
+            .recv_timeout(std::time::Duration::from_secs(2))
             .expect("the start waited on a pipe");
         let error = checked.err().unwrap();
         assert!(error.to_string().contains("cannot be read"), "{error}");

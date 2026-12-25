@@ -183,9 +183,7 @@ pub fn run() {
         .app_data_dir()
         .map_err(std::io::Error::other)
         .and_then(|folder| copies::Copies::check(folder.join("store.json")))
-        .and_then(|(copies, entries)| {
-            // Kept to the end, with its lock.
-            app.manage(copies);
+        .and_then(|(_, entries)| {
             storage::open_store(app.handle(), "store.json", entries)
                 .and_then(|store| storage::ensure_schema_version(&store))
                 .map_err(std::io::Error::other)
