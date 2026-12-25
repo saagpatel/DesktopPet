@@ -24,21 +24,28 @@ const defaultSettings: Settings = {
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
 
+  // The events come in the order in which the changes were saved. An answer to a
+  // request can come late and be older than what is on the screen, so it never
+  // decides what is shown.
   useEffect(() => {
-    invokeOr<Settings>("get_settings", undefined, defaultSettings).then(
-      setSettings,
-    );
-
     let cancelled = false;
+    let changed = false;
     let unlisten = () => {};
-    listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
+    void listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
+      changed = true;
       setSettings(event.payload);
-    }).then((fn) => {
+    }).then(async (fn) => {
       if (cancelled) {
         fn();
         return;
       }
       unlisten = fn;
+      const saved = await invokeOr<Settings>(
+        "get_settings",
+        undefined,
+        defaultSettings,
+      );
+      if (!cancelled && !changed) setSettings(saved);
     });
 
     return () => {
@@ -47,15 +54,9 @@ export function useSettings() {
     };
   }, []);
 
-  const updateSettings = useCallback(
-    async (patch: SettingsPatch) => {
-      const updated = await invokeMaybe<Settings>("update_settings", { patch });
-      if (!updated) return settings;
-      setSettings(updated);
-      return updated;
-    },
-    [settings],
-  );
+  const updateSettings = useCallback(async (patch: SettingsPatch) => {
+    await invokeMaybe<Settings>("update_settings", { patch });
+  }, []);
 
   return { settings, updateSettings };
 }

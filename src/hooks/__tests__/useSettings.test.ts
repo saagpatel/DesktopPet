@@ -1,11 +1,18 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
+import { invokeMaybe, invokeOr } from "../../lib/tauri";
+import type { Settings } from "../../store/types";
 import { useSettings } from "../useSettings";
+
+// Like the app: a saved change reaches every window as an event.
+const windows = vi.hoisted(() => ({
+  tell: (_event: { payload: unknown }) => {},
+}));
 
 vi.mock("../../lib/tauri", () => ({
   invokeMaybe: vi.fn(async (command: string, args: any) => {
     if (command === "update_settings") {
-      return {
+      const payload = {
         timerPreset: args.patch?.timerPreset || "standard",
         notificationsEnabled:
           args.patch?.notificationsEnabled !== undefined
@@ -41,6 +48,8 @@ vi.mock("../../lib/tauri", () => ({
         petSkin: args.patch?.petSkin || "classic",
         petScene: args.patch?.petScene || "meadow",
       };
+      windows.tell({ payload });
+      return payload;
     }
     return null;
   }),
@@ -66,8 +75,9 @@ vi.mock("../../lib/tauri", () => ({
     }
     return defaultValue;
   }),
-  listenSafe: vi.fn(function () {
-    return Promise.resolve(() => {});
+  listenSafe: vi.fn(async (_event: string, handler: typeof windows.tell) => {
+    windows.tell = handler;
+    return () => {};
   }),
 }));
 
@@ -139,5 +149,53 @@ describe("useSettings", () => {
     await waitFor(() => {
       expect(result.current.settings.soundVolume).toBe(0.75);
     });
+  });
+
+  const settings = (changes: Partial<Settings>) =>
+    ({ notificationWhitelist: [], ...changes }) as Settings;
+
+  it("keeps both choices when the older answer comes last", async () => {
+    const answers: ((settings: Settings) => void)[] = [];
+    const wait = () =>
+      new Promise<Settings>((resolve) => void answers.push(resolve));
+    vi.mocked(invokeMaybe)
+      .mockImplementationOnce(wait)
+      .mockImplementationOnce(wait);
+    const { result } = renderHook(() => useSettings());
+    await waitFor(() => expect(invokeOr).toHaveBeenCalled());
+
+    const first = settings({ notificationWhitelist: ["timer_idle"] });
+    const both = settings({
+      notificationWhitelist: ["timer_idle", "break_start"],
+    });
+    await act(async () => {
+      void result.current.updateSettings({
+        toastChoice: { event: "timer_idle", enabled: true },
+      });
+      void result.current.updateSettings({
+        toastChoice: { event: "break_start", enabled: true },
+      });
+      windows.tell({ payload: first });
+      windows.tell({ payload: both });
+      answers[1](both);
+    });
+    await act(async () => answers[0](first));
+
+    expect(result.current.settings.notificationWhitelist).toEqual([
+      "timer_idle",
+      "break_start",
+    ]);
+  });
+
+  it("does not let a slow first load undo a change", async () => {
+    let answer = (_settings: Settings) => {};
+    vi.mocked(invokeOr).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)) as never,
+    );
+    const { result } = renderHook(() => useSettings());
+    await waitFor(() => expect(invokeOr).toHaveBeenCalled());
+    act(() => windows.tell({ payload: settings({ uiTheme: "dusk" }) }));
+    await act(async () => answer(settings({ uiTheme: "sunrise" })));
+    expect(result.current.settings.uiTheme).toBe("dusk");
   });
 });
