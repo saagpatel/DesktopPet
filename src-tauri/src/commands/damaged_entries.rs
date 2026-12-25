@@ -43,6 +43,7 @@ fn timer_at_work() -> TimerRuntimeState {
 
 /// These do not touch the saved data.
 const WITHOUT_STORE: &[&str] = &[
+    "panel::show_panel",
     "power::is_on_battery",
     "shop::get_shop_items",
     "tray::set_tray_badge",
@@ -232,6 +233,7 @@ fn a_damaged_entry_is_still_in_the_file_after_a_start_and_an_exit() {
     let app = start(&folder);
     let (handle, lock) = arguments(&app);
     pomodoro::start_pomodoro(handle, lock, 1_500, 300).unwrap();
+    timer_runtime::save_at_exit(app.handle(), &tauri::RunEvent::Exit);
     storage::save_at_exit(app.handle(), &tauri::RunEvent::Exit);
     let saved = copies::read(&folder.file()).unwrap();
     assert_eq!(

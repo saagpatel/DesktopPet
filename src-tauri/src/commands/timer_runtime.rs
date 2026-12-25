@@ -1,11 +1,12 @@
 use crate::storage::{require_readable, StoreExt};
 use crate::AppHandle;
 use serde_json::json;
-use tauri::Emitter;
+use tauri::{Emitter, Manager, RunEvent, Runtime};
 
 use crate::{
     events::EVENT_TIMER_RUNTIME_CHANGED,
     models::{Settings, TimerRuntimeState},
+    store::Store,
 };
 
 const MIN_TOTAL_SECONDS: u32 = 60;
@@ -87,13 +88,36 @@ fn apply_elapsed(mut runtime: TimerRuntimeState) -> TimerRuntimeState {
 pub fn get_timer_runtime(app: AppHandle) -> Result<TimerRuntimeState, String> {
     let settings = load_settings(&app)?;
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let runtime = store
-        .get("timer_runtime")
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_else(|| default_runtime_for_preset(&settings.timer_preset));
+    let runtime =
+        saved_runtime(&store).unwrap_or_else(|| default_runtime_for_preset(&settings.timer_preset));
     let runtime = sanitize_runtime(runtime, &settings.timer_preset);
 
     Ok(apply_elapsed(runtime))
+}
+
+fn saved_runtime(store: &Store) -> Option<TimerRuntimeState> {
+    serde_json::from_value(store.get("timer_runtime")?).ok()
+}
+
+/// The panel saves a running timer about once a minute. When the app ends, the time
+/// since then is taken off here, for the store to save with everything else.
+pub fn save_at_exit<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
+    if !matches!(event, RunEvent::Exit) {
+        return;
+    }
+    // Who holds the lock may be saving the timer right now, and that is newer.
+    let lock = app.state::<crate::StoreLock>();
+    let (Ok(_guard), Ok(store)) = (lock.0.try_lock(), app.store("store.json")) else {
+        return;
+    };
+    let Some(saved) = saved_runtime(&store) else {
+        return;
+    };
+    let seconds_left = saved.seconds_left;
+    let now = apply_elapsed(saved);
+    if now.seconds_left != seconds_left {
+        store.set("timer_runtime", json!(now));
+    }
 }
 
 #[tauri::command]
@@ -148,7 +172,106 @@ pub fn clear_timer_runtime(
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_phase, sanitize_runtime, TimerRuntimeState, MAX_TOTAL_SECONDS};
+    use super::*;
+    use crate::{copies, copies::tests::Folder, storage, StoreLock};
+    use std::sync::Mutex;
+
+    fn start(folder: &Folder) -> tauri::App<tauri::test::MockRuntime> {
+        let app = tauri::test::mock_app();
+        app.manage(StoreLock(Mutex::new(())));
+        storage::open(app.handle(), folder.file()).unwrap();
+        app
+    }
+
+    fn timer(app: &tauri::App<tauri::test::MockRuntime>) -> TimerRuntimeState {
+        saved_runtime(&app.handle().store("store.json").unwrap()).unwrap()
+    }
+
+    /// Starts the app with a timer that was saved so long ago.
+    fn with_timer(folder: &Folder, phase: &str, paused: bool, seconds_ago: i64) {
+        let store = start(folder).handle().store("store.json").unwrap();
+        let saved_at = chrono::Utc::now() - chrono::Duration::seconds(seconds_ago);
+        let runtime = TimerRuntimeState {
+            phase: phase.to_string(),
+            seconds_left: 1_440,
+            paused,
+            session_id: Some("s1".to_string()),
+            last_updated_at: saved_at.to_rfc3339(),
+            ..TimerRuntimeState::default()
+        };
+        store.set("timer_runtime", json!(runtime));
+        store.save().unwrap();
+    }
+
+    #[test]
+    fn a_restart_after_a_crash_goes_on_where_the_timer_would_be() {
+        let folder = Folder::with(b"{}");
+        with_timer(&folder, "work", false, 59);
+        let next = apply_elapsed(timer(&start(&folder)));
+        // One second of room for a slow test, here and below.
+        assert!((1_380..=1_381).contains(&next.seconds_left), "{next:?}");
+        assert_eq!((next.phase.as_str(), next.paused), ("work", false));
+        assert_eq!(next.session_id.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn the_end_of_the_app_saves_a_running_timer_as_it_is_then() {
+        let exit = |folder: &Folder| {
+            let app = start(folder);
+            save_at_exit(app.handle(), &RunEvent::Ready);
+            assert_eq!(timer(&app).seconds_left, 1_440);
+            save_at_exit(app.handle(), &RunEvent::Exit);
+            storage::save_at_exit(app.handle(), &RunEvent::Exit);
+        };
+        let folder = Folder::with(b"{}");
+        with_timer(&folder, "work", false, 59);
+        exit(&folder);
+        let saved = timer(&start(&folder));
+        assert!((1_380..=1_381).contains(&saved.seconds_left), "{saved:?}");
+        // The time that is off now is not taken off again.
+        let next = apply_elapsed(saved);
+        assert!((1_379..=1_381).contains(&next.seconds_left), "{next:?}");
+        assert_eq!(next.session_id.as_deref(), Some("s1"));
+
+        for (phase, paused) in [("work", true), ("idle", false)] {
+            with_timer(&folder, phase, paused, 59);
+            let before = copies::read(&folder.file()).unwrap();
+            exit(&folder);
+            assert_eq!(copies::read(&folder.file()).unwrap(), before, "{phase}");
+        }
+    }
+
+    #[test]
+    fn the_end_of_the_app_leaves_a_timer_that_is_being_saved_alone() {
+        let folder = Folder::with(b"{}");
+        with_timer(&folder, "work", false, 59);
+        let app = start(&folder);
+        let lock = app.state::<StoreLock>();
+        let _guard = lock.0.lock().unwrap();
+        save_at_exit(app.handle(), &RunEvent::Exit);
+        assert_eq!(timer(&app).seconds_left, 1_440);
+    }
+
+    /// The window saves a running timer about once a minute and relies on this.
+    #[test]
+    fn the_time_since_the_last_save_is_taken_off_only_while_the_timer_runs() {
+        let saved = |phase: &str, paused, seconds_ago| TimerRuntimeState {
+            phase: phase.to_string(),
+            seconds_left: 1_440,
+            paused,
+            last_updated_at: (chrono::Utc::now() - chrono::Duration::seconds(seconds_ago))
+                .to_rfc3339(),
+            ..TimerRuntimeState::default()
+        };
+        // One second of room for a slow test.
+        let left = apply_elapsed(saved("work", false, 59)).seconds_left;
+        assert!((1_380..=1_381).contains(&left), "{left}");
+        assert_eq!(apply_elapsed(saved("break", false, 9_000)).seconds_left, 0);
+        assert_eq!(apply_elapsed(saved("work", true, 59)).seconds_left, 1_440);
+        assert_eq!(apply_elapsed(saved("idle", false, 59)).seconds_left, 1_440);
+        // The clock was set back.
+        assert_eq!(apply_elapsed(saved("work", false, -59)).seconds_left, 1_440);
+    }
 
     #[test]
     fn normalize_phase_falls_back_to_idle() {
