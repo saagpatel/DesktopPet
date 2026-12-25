@@ -1,11 +1,12 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 import { EVOLUTION_THRESHOLDS } from "../lib/constants";
 import { EVENT_PET_STATE_CHANGED } from "../lib/events";
 import { getSpeciesPackById } from "../pets/species";
-import { invokeMaybe, invokeOr, listenSafe } from "../lib/tauri";
+import { invokeMaybe } from "../lib/tauri";
 import type { PetState } from "../store/types";
+import { useSaved } from "./useSaved";
 
-const defaultPet: PetState = {
+export const defaultPet: PetState = {
   currentStage: 0,
   animationState: "idle",
   poseId: "",
@@ -27,28 +28,11 @@ const defaultPet: PetState = {
 };
 
 export function usePet() {
-  const [pet, setPet] = useState<PetState>(defaultPet);
-
-  useEffect(() => {
-    invokeOr<PetState>("get_pet_state", undefined, defaultPet).then(setPet);
-
-    let cancelled = false;
-    let unlisten = () => {};
-    listenSafe<PetState>(EVENT_PET_STATE_CHANGED, (event) => {
-      setPet(event.payload);
-    }).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, []);
+  const [pet, refresh] = useSaved(
+    "get_pet_state",
+    EVENT_PET_STATE_CHANGED,
+    defaultPet,
+  );
 
   const thresholds =
     pet.evolutionThresholds.length >= 3
@@ -74,37 +58,32 @@ export function usePet() {
   const stageName =
     species.stageNames[Math.max(0, Math.min(2, pet.currentStage))];
 
-  const interact = useCallback(async (action: string) => {
-    const updated = await invokeMaybe<PetState>("pet_interact", { action });
-    if (!updated) return null;
-    setPet(updated);
-    return updated;
-  }, []);
-
-  const setCustomization = useCallback(
-    async (skin?: string, scene?: string) => {
-      const updated = await invokeMaybe<PetState>("set_pet_customization", {
-        skin,
-        scene,
-      });
-      if (!updated) return null;
-      setPet(updated);
+  // The answer itself is not shown: a care action can complete a quest, and then
+  // the answer is the pet from before the reward.
+  const change = useCallback(
+    async (command: string, args: Record<string, unknown>) => {
+      const updated = await invokeMaybe<PetState>(command, args);
+      if (updated) await refresh();
       return updated;
     },
-    [],
+    [refresh],
+  );
+
+  const interact = useCallback(
+    (action: string) => change("pet_interact", { action }),
+    [change],
+  );
+
+  const setCustomization = useCallback(
+    (skin?: string, scene?: string) =>
+      change("set_pet_customization", { skin, scene }),
+    [change],
   );
 
   const setSpecies = useCallback(
-    async (speciesId: string, evolutionThresholds: number[]) => {
-      const updated = await invokeMaybe<PetState>("set_pet_species", {
-        speciesId,
-        evolutionThresholds,
-      });
-      if (!updated) return null;
-      setPet(updated);
-      return updated;
-    },
-    [],
+    (speciesId: string, evolutionThresholds: number[]) =>
+      change("set_pet_species", { speciesId, evolutionThresholds }),
+    [change],
   );
 
   return {
