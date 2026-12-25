@@ -109,8 +109,11 @@ export function useSwing(enabled: boolean): SwingHandle {
       release: () => {
         if (!swing.current.hanging) return;
         // The last movement may not have had its frame yet. It is often told together
-        // with the release, so it counts as long as a short frame.
-        follow(performance.now(), 1 / 120);
+        // with the release, so it counts as long as a short frame. Without one the pet
+        // keeps the speed it was thrown with.
+        const { x, y } = seen.current;
+        if (hand.current.x !== x || hand.current.y !== y)
+          follow(performance.now(), 1 / 120);
         swing.current.release();
         wake();
       },
