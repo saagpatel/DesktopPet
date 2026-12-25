@@ -111,7 +111,7 @@ When those native behaviors change, perform the relevant desktop check with `npm
 
 ## CI Parity Policy
 
-- `ci.yml` runs `make check` on macOS and then builds the app bundle. It does not call `verify:required`; `release.yml` calls `verify:required:tauri`.
+- `ci.yml` runs the three parts of `make check` side by side: `check-web` on Linux, `check-rust` and `check-scripts` on macOS. The job with the script tests also builds the app bundle. It does not call `verify:required`; `release.yml` calls `verify:required:tauri`.
 - Security scans run in `security.yml`, the secret scan in `git-hygiene.yml`, and the performance reports in `perf-foundation.yml`.
 - Required check names should remain stable to avoid branch-protection drift. No local result proves that a hosted workflow ran; check the exact PR head and repository Actions availability before claiming CI parity.
 
