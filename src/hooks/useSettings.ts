@@ -24,39 +24,37 @@ const defaultSettings: Settings = {
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
 
-  // Counts events and reads. A read only counts while it is the newest of both, so
-  // an answer that comes late never replaces something newer.
-  const newest = useRef(0);
+  // What is shown comes from reads of the saved settings, and only from the one that
+  // began last. Events and answers can be late or missing, so they only say when to
+  // read again.
+  const lastRead = useRef(0);
 
   const refresh = useCallback(async () => {
-    const mine = ++newest.current;
+    const mine = ++lastRead.current;
     const saved = await invokeOr<Settings | null>(
       "get_settings",
       undefined,
       null,
     );
-    if (saved && mine === newest.current) setSettings(saved);
+    if (saved && mine === lastRead.current) setSettings(saved);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     let unlisten = () => {};
-    // These events come in the order in which the changes were saved.
-    void listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
-      newest.current += 1;
-      setSettings(event.payload);
-    }).then((fn) => {
+    void listenSafe(EVENT_SETTINGS_CHANGED, () => void refresh()).then((fn) => {
       if (cancelled) {
         fn();
         return;
       }
       unlisten = fn;
+      // What changed before the panel listened.
       void refresh();
     });
 
     return () => {
       cancelled = true;
-      newest.current += 1;
+      lastRead.current += 1;
       unlisten();
     };
   }, [refresh]);
@@ -64,7 +62,6 @@ export function useSettings() {
   const updateSettings = useCallback(
     async (patch: SettingsPatch) => {
       const saved = await invokeMaybe<Settings>("update_settings", { patch });
-      // The event has normally been here already. Without it, this shows the change.
       if (saved) await refresh();
     },
     [refresh],

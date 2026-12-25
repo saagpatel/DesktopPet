@@ -25,13 +25,13 @@ const start = {
 // Like the app: a change is saved, every window hears of it, then comes the answer.
 const app = vi.hoisted(() => ({
   saved: {} as unknown,
-  tell: (_event: { payload: unknown }) => {},
+  tell: () => {},
 }));
 
 vi.mock("../../lib/tauri", () => ({
   invokeMaybe: vi.fn(async (_command: string, args: { patch: object }) => {
     app.saved = { ...(app.saved as object), ...args.patch };
-    app.tell({ payload: app.saved });
+    app.tell();
     return app.saved;
   }),
   invokeOr: vi.fn(async () => app.saved),
@@ -45,6 +45,7 @@ describe("useSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     app.saved = start;
+    vi.mocked(invokeOr).mockImplementation((async () => app.saved) as never);
   });
 
   it("should initialize with default settings", async () => {
@@ -118,35 +119,54 @@ describe("useSettings", () => {
   });
   const loaded = () => waitFor(() => expect(invokeOr).toHaveBeenCalled());
 
-  it("keeps both choices when the older answer comes last", async () => {
-    const answers: ((settings: Settings) => void)[] = [];
-    const wait = () =>
-      new Promise<Settings>((resolve) => void answers.push(resolve));
-    vi.mocked(invokeMaybe)
-      .mockImplementationOnce(wait)
-      .mockImplementationOnce(wait);
+  /** Reads that are answered when the test says so, with what was saved when they
+   * began. */
+  function slowReads() {
+    const answers: (() => Promise<void>)[] = [];
+    vi.mocked(invokeOr).mockImplementation((() => {
+      const saved = app.saved as Settings;
+      return new Promise<Settings>((resolve) => {
+        answers.push(() => act(async () => resolve(saved)));
+      });
+    }) as never);
+    return answers;
+  }
+  const save = (changes: Partial<Settings>) => {
+    app.saved = { ...(app.saved as Settings), ...changes };
+  };
+  const both = { notificationWhitelist: ["timer_idle", "break_start"] };
+
+  it("keeps both choices when the older answers come last", async () => {
     const { result } = renderHook(() => useSettings());
     await loaded();
+    const answers = slowReads();
+    save({ notificationWhitelist: ["timer_idle"] });
+    act(() => app.tell());
+    save(both);
+    act(() => app.tell());
+    await answers[1]();
+    await answers[0]();
+    expect(result.current.settings).toEqual(settings(both));
+  });
 
-    const first = settings({ notificationWhitelist: ["timer_idle"] });
-    const both = settings({
-      notificationWhitelist: ["timer_idle", "break_start"],
-    });
+  it("keeps both choices when one event is late and one is lost", async () => {
+    const { result } = renderHook(() => useSettings());
+    await loaded();
+    const answers = slowReads();
+    const tell = app.tell;
+    app.tell = () => {};
     await act(async () => {
-      void result.current.updateSettings({
-        toastChoice: { event: "timer_idle", enabled: true },
-      });
-      void result.current.updateSettings({
-        toastChoice: { event: "break_start", enabled: true },
-      });
-      app.tell({ payload: first });
-      app.tell({ payload: both });
-      app.saved = both;
-      answers[1](both);
+      void result.current.updateSettings({ soundsEnabled: true });
+      void result.current.updateSettings({ soundVolume: 0.2 });
     });
-    await act(async () => answers[0](first));
-
-    expect(result.current.settings).toEqual(both);
+    expect(answers).toHaveLength(2);
+    // The event of the first change, while the read after the second is on its way.
+    act(() => tell());
+    for (const answer of answers) await answer();
+    expect(answers).toHaveLength(3);
+    expect(result.current.settings).toEqual(
+      settings({ soundsEnabled: true, soundVolume: 0.2 }),
+    );
   });
 
   it("shows a saved change when no event comes", async () => {
@@ -159,26 +179,25 @@ describe("useSettings", () => {
     expect(result.current.settings.soundsEnabled).toBe(false);
   });
 
-  it("does not let a slow read undo a change", async () => {
-    let answer = (_settings: Settings) => {};
-    const slow = () =>
-      new Promise<Settings>((resolve) => (answer = resolve)) as Promise<never>;
-    // The first load, and then the read after a change.
-    vi.mocked(invokeOr).mockImplementationOnce(slow);
+  it("does not let a slow first load undo a change", async () => {
+    const answers = slowReads();
     const { result } = renderHook(() => useSettings());
     await loaded();
-    act(() => app.tell({ payload: settings({ uiTheme: "dusk" }) }));
-    await act(async () => answer(start));
+    save({ uiTheme: "dusk" });
+    act(() => app.tell());
+    await answers[1]();
+    await answers[0]();
     expect(result.current.settings.uiTheme).toBe("dusk");
+  });
 
-    vi.mocked(invokeOr).mockImplementationOnce(slow);
-    await act(async () => {
-      void result.current.updateSettings({ soundVolume: 0.2 });
-    });
-    const old = settings({ soundVolume: 0.2 });
-    act(() => app.tell({ payload: settings({ soundVolume: 0.9 }) }));
-    await act(async () => answer(old));
-    expect(result.current.settings.soundVolume).toBe(0.9);
+  it("reads nothing into a panel that is gone", async () => {
+    const answers = slowReads();
+    const { result, unmount } = renderHook(() => useSettings());
+    await loaded();
+    save({ uiTheme: "dusk" });
+    unmount();
+    await answers[0]();
+    expect(result.current.settings.uiTheme).toBe("sunrise");
   });
 
   it("keeps what is shown when a change is refused", async () => {
