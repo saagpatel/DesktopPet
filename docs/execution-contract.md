@@ -5,7 +5,7 @@ This document defines the canonical local, CI, and release verification contract
 ## Runtime and Tooling Contract
 
 - Package manager: `npm`
-- Node runtime: `22.13+` on the `22.x` line (CI uses Node 22; the locked jsdom requires at least 22.13 on that line)
+- Node runtime: `26.x` (`engines` accepts `>=26 <27`; CI reads `.node-version`, which names Node 26)
 - Rust toolchain: `stable` for native work; the manifest declares 1.77.2, but locked dependencies may require newer Rust
 - Tauri CLI: repo-pinned in `package.json`
 

@@ -20,7 +20,7 @@ clean:
 
 check:
 	@missing=0; for tool in node npm cargo; do \
-		if ! command -v $$tool >/dev/null 2>&1; then echo "Missing $$tool; install Node.js 22.23.3 and the pinned Rust toolchain first."; missing=1; fi; \
+		if ! command -v $$tool >/dev/null 2>&1; then echo "Missing $$tool; install Node.js 26 and the pinned Rust toolchain first."; missing=1; fi; \
 	done; test $$missing -eq 0 || exit 1
 	npm run lint
 	npm run typecheck
