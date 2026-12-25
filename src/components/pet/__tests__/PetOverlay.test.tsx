@@ -50,12 +50,7 @@ describe("PetOverlay", () => {
     saved = { alwaysCalm: false };
     vi.mocked(invokeMaybe).mockClear();
     vi.mocked(invokeQuiet).mockReset();
-    vi.mocked(invokeOr).mockImplementation(async (command, _args, fallback) =>
-      Object.assign(
-        fallback as object,
-        command === "get_settings" ? saved : { animationState: "working" },
-      ),
-    );
+    starts({});
   });
   afterEach(() => vi.useRealTimers());
 
@@ -65,11 +60,15 @@ describe("PetOverlay", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     return {
+      /** What the pet is doing, read from its animation. */
+      shows: () =>
+        container
+          .querySelector("[class*='anim-']")
+          ?.className.match(/anim-(?!budget)(\w+)/)?.[1],
       still: () => container.querySelector<HTMLElement>(".pet-still"),
-      mover: () => container.querySelector("[class*='anim-']"),
+      pat: () => fireEvent.click(container.querySelector("img")!),
       worn: () =>
         [...container.querySelectorAll("span")].map((item) => item.textContent),
-      pat: () => fireEvent.click(container.querySelector("img")!),
       swinging: () => container.querySelector("[data-swinging]") !== null,
       hand: (kind: "pointerdown" | "pointermove" | "pointerup", at: number) =>
         act(async () => {
@@ -90,21 +89,35 @@ describe("PetOverlay", () => {
       await vi.advanceTimersByTimeAsync(ms);
     });
 
+  /** The backend's first answers. */
+  const starts = (pet: object) =>
+    vi
+      .mocked(invokeOr)
+      .mockImplementation(async (command, _, fallback) =>
+        Object.assign(
+          fallback as object,
+          command === "get_settings" ? saved : pet,
+        ),
+      );
+
   it("moves when calm is off", async () => {
+    starts({ animationState: "working" });
     const pet = await show();
     expect(pet.still()).toBeNull();
-    expect(pet.mover()).not.toBeNull();
+    expect(pet.shows()).toBe("working");
   });
 
   it("holds the still pose of its mood when always calm is on", async () => {
     saved.alwaysCalm = true;
+    starts({ animationState: "working" });
     const pet = await show();
     expect(pet.still()?.dataset.mood).toBe("working");
-    expect(pet.mover()).toBeNull();
+    expect(pet.shows()).toBeUndefined();
   });
 
   it("answers a pat with its eyes and keeps its pose when calm", async () => {
     saved.alwaysCalm = true;
+    starts({ animationState: "working" });
     const pet = await show();
     const eyes = pet.still()!.innerHTML;
     pet.pat();
@@ -196,28 +209,17 @@ describe("PetOverlay", () => {
     "rests when the saved state is %j, which has no pose",
     async (animationState) => {
       saved.alwaysCalm = true;
-      vi.mocked(invokeOr).mockImplementation(async (command, _, fallback) =>
-        Object.assign(
-          fallback as object,
-          command === "get_settings" ? saved : { animationState },
-        ),
-      );
+      starts({ animationState });
       const pet = await show();
       expect(pet.still()?.dataset.mood).toBe("idle");
     },
   );
 
-  it.each([true, false])(
-    "leaves out accessories it does not know (always calm: %s)",
-    async (alwaysCalm) => {
-      saved.alwaysCalm = alwaysCalm;
-      const accessories = ["crown", "constructor", "scarf"];
-      vi.mocked(invokeOr).mockImplementation(async (command, _, fallback) =>
-        Object.assign(
-          fallback as object,
-          command === "get_settings" ? saved : { accessories },
-        ),
-      );
+  it.each([false, true])(
+    "leaves out what it cannot wear (%s)",
+    async (calm) => {
+      saved.alwaysCalm = calm;
+      starts({ accessories: ["crown", "constructor", "scarf"] });
       const pet = await show();
       expect(pet.worn()).toEqual(["🧣"]);
     },
@@ -272,11 +274,23 @@ describe("PetOverlay", () => {
       act(async () => change(pose(animationState)));
 
     it.each([
+      ["a meal", "celebrating"],
+      ["a nap", "break"],
+    ])("ends the pose of %s (%s)", async (_, state) => {
+      const pet = await show();
+      await does(state);
+      await pass(5_999);
+      expect(pet.shows()).toBe(state);
+      await pass(1);
+      expect(pet.shows()).toBe("idle");
+    });
+
+    it.each([
       ["a meal", "celebrating", "always calm"],
       ["a nap", "break", "always calm"],
       ["a meal", "celebrating", "Reduce Motion"],
       ["a nap", "break", "Reduce Motion"],
-    ])("ends the pose of %s (%s) with %s", async (_, state, why) => {
+    ])("ends the still pose of %s (%s) with %s", async (_, state, why) => {
       saved.alwaysCalm = why === "always calm";
       vi.stubGlobal("matchMedia", () => ({
         matches: why === "Reduce Motion",
@@ -285,100 +299,8 @@ describe("PetOverlay", () => {
       }));
       const pet = await show();
       await does(state);
-      await pass(3_000);
+      await pass(5_999);
       expect(pet.still()?.dataset.mood).toBe(state);
-      await pass(3_000);
-      expect(pet.still()?.dataset.mood).toBe("idle");
-    });
-
-    it("stops jumping after a meal when it moves", async () => {
-      const pet = await show();
-      await does("celebrating");
-      expect(pet.mover()).toHaveClass("anim-celebrating");
-      await pass(6_000);
-      expect(pet.mover()).toHaveClass("anim-idle");
-    });
-
-    it("goes back to work when it was fed during a session", async () => {
-      saved.alwaysCalm = true;
-      phase = "work";
-      const pet = await show();
-      await does("celebrating");
-      await pass(6_000);
-      expect(pet.still()?.dataset.mood).toBe("working");
-    });
-
-    it("keeps the pose of a break for as long as the break", async () => {
-      saved.alwaysCalm = true;
-      phase = "break";
-      const pet = await show();
-      await does("break");
-      await pass(300_000);
-      expect(pet.still()?.dataset.mood).toBe("break");
-      expect(invokeQuiet).toHaveBeenCalledTimes(1);
-    });
-
-    it("leaves the step from a finished session to the timer", async () => {
-      saved.alwaysCalm = true;
-      phase = "celebrating";
-      const pet = await show();
-      await does("evolving");
-      await pass(6_000);
-      expect(pet.still()?.dataset.mood).toBe("evolving");
-    });
-
-    it("gives a second action its own full moment", async () => {
-      saved.alwaysCalm = true;
-      const pet = await show();
-      await does("celebrating");
-      await pass(5_000);
-      await does("break");
-      await pass(5_000);
-      expect(pet.still()?.dataset.mood).toBe("break");
-      await pass(1_000);
-      expect(pet.still()?.dataset.mood).toBe("idle");
-    });
-
-    it("gives a second meal its own full moment too", async () => {
-      saved.alwaysCalm = true;
-      const pet = await show();
-      await does("celebrating");
-      await pass(5_000);
-      await does("celebrating");
-      await pass(5_000);
-      expect(pet.still()?.dataset.mood).toBe("celebrating");
-      await pass(1_000);
-      expect(pet.still()?.dataset.mood).toBe("idle");
-    });
-
-    it("does not make a meal longer when the outfit changes", async () => {
-      saved.alwaysCalm = true;
-      const pet = await show();
-      await does("celebrating");
-      for (const skin of ["neon", "pixel", "plush"]) {
-        await pass(1_900);
-        await act(async () => change({ skin }));
-      }
-      expect(pet.still()?.dataset.mood).toBe("celebrating");
-      await pass(300);
-      expect(pet.still()?.dataset.mood).toBe("idle");
-    });
-
-    it("names the meal it has shown, so a nap it has not heard of stays", async () => {
-      saved.alwaysCalm = true;
-      const pet = await show();
-      await does("celebrating");
-      const meal = stored.poseId;
-      await pass(5_999);
-      // The nap is saved and its event is still on the way.
-      stored = { ...stored, ...pose("break") };
-      await pass(1);
-      expect(invokeQuiet).toHaveBeenLastCalledWith("settle_pet", {
-        poseId: meal,
-      });
-      expect(pet.still()?.dataset.mood).toBe("break");
-      await pass(5_999);
-      expect(pet.still()?.dataset.mood).toBe("break");
       await pass(1);
       expect(pet.still()?.dataset.mood).toBe("idle");
     });
@@ -404,8 +326,84 @@ describe("PetOverlay", () => {
       expect(pet.still()!.dataset.patted).toBe("true");
     });
 
+    it("goes back to work when it was fed during a session", async () => {
+      phase = "work";
+      const pet = await show();
+      await does("celebrating");
+      await pass(6_000);
+      expect(pet.shows()).toBe("working");
+    });
+
+    it("keeps the pose of a break for as long as the break", async () => {
+      phase = "break";
+      const pet = await show();
+      await does("break");
+      await pass(300_000);
+      expect(pet.shows()).toBe("break");
+      expect(invokeQuiet).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the step from a finished session to the timer", async () => {
+      phase = "celebrating";
+      const pet = await show();
+      await does("evolving");
+      await pass(6_000);
+      expect(pet.shows()).toBe("evolving");
+    });
+
+    it("gives a second action its own full moment", async () => {
+      const pet = await show();
+      await does("celebrating");
+      await pass(5_000);
+      await does("break");
+      await pass(5_000);
+      expect(pet.shows()).toBe("break");
+      await pass(1_000);
+      expect(pet.shows()).toBe("idle");
+    });
+
+    it("gives a second meal its own full moment too", async () => {
+      const pet = await show();
+      await does("celebrating");
+      await pass(5_000);
+      await does("celebrating");
+      await pass(5_000);
+      expect(pet.shows()).toBe("celebrating");
+      await pass(1_000);
+      expect(pet.shows()).toBe("idle");
+    });
+
+    it("does not make a meal longer when the outfit changes", async () => {
+      const pet = await show();
+      await does("celebrating");
+      for (const skin of ["neon", "pixel", "plush"]) {
+        await pass(1_900);
+        await act(async () => change({ skin }));
+      }
+      expect(pet.shows()).toBe("celebrating");
+      await pass(300);
+      expect(pet.shows()).toBe("idle");
+    });
+
+    it("names the meal it has shown, so a nap it has not heard of stays", async () => {
+      const pet = await show();
+      await does("celebrating");
+      const meal = stored.poseId;
+      await pass(5_999);
+      // The nap is saved and its event is still on the way.
+      stored = { ...stored, ...pose("break") };
+      await pass(1);
+      expect(invokeQuiet).toHaveBeenLastCalledWith("settle_pet", {
+        poseId: meal,
+      });
+      expect(pet.shows()).toBe("break");
+      await pass(5_999);
+      expect(pet.shows()).toBe("break");
+      await pass(1);
+      expect(pet.shows()).toBe("idle");
+    });
+
     it("keeps a change that arrives before the first answer", async () => {
-      saved.alwaysCalm = true;
       let answer = () => {};
       vi.mocked(invokeOr).mockImplementation(async (command, _, fallback) => {
         if (command === "get_settings") return Object.assign(fallback!, saved);
@@ -417,7 +415,7 @@ describe("PetOverlay", () => {
       stored = { accessories: [], speciesId: "penguin", currentStage: 0 };
       await does("break");
       await act(async () => answer());
-      expect(pet.still()?.dataset.mood).toBe("break");
+      expect(pet.shows()).toBe("break");
     });
   });
 });

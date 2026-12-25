@@ -11,10 +11,12 @@ fn default_quest_kind() -> String {
 #[serde(rename_all = "camelCase")]
 pub struct PetState {
     pub current_stage: u32,
-    /// Change it with `strike`, so that `pose_id` changes too.
+    /// Change it with `strike` or `strike_briefly`, so that `pose_id` changes too.
     pub animation_state: String,
     /// Names this one pose: a second meal looks the same and has another id.
     pub pose_id: String,
+    /// A care action's pose that has not been seen long enough. The timer waits for it.
+    pub pose_is_new: bool,
     pub accessories: Vec<String>,
     #[serde(default)]
     pub owned_accessories: Vec<String>,
@@ -40,6 +42,7 @@ impl Default for PetState {
             current_stage: 0,
             animation_state: "idle".to_string(),
             pose_id: String::new(),
+            pose_is_new: false,
             accessories: vec![],
             owned_accessories: vec![],
             total_pomodoros: 0,
@@ -64,6 +67,13 @@ impl PetState {
     pub fn strike(&mut self, pose: &str) {
         self.animation_state = pose.to_string();
         self.pose_id = uuid::Uuid::new_v4().to_string();
+        self.pose_is_new = false;
+    }
+
+    /// For a care action: the pet window says when it has been seen long enough.
+    pub fn strike_briefly(&mut self, pose: &str) {
+        self.strike(pose);
+        self.pose_is_new = true;
     }
 }
 
@@ -562,6 +572,7 @@ mod tests {
             current_stage: 1,
             animation_state: "working".to_string(),
             pose_id: "a".to_string(),
+            pose_is_new: false,
             accessories: vec!["party_hat".to_string(), "bow_tie".to_string()],
             owned_accessories: vec!["party_hat".to_string(), "bow_tie".to_string()],
             total_pomodoros: 7,
@@ -592,6 +603,7 @@ mod tests {
             current_stage: 2,
             animation_state: "celebrating".to_string(),
             pose_id: "b".to_string(),
+            pose_is_new: true,
             accessories: vec!["sunglasses".to_string()],
             owned_accessories: vec!["sunglasses".to_string()],
             total_pomodoros: 20,
