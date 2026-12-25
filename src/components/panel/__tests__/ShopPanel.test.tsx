@@ -1,12 +1,19 @@
+import type { ComponentProps } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ShopPanel } from "../ShopPanel";
+import { defaultPet } from "../../../hooks/usePet";
+import { ControlPanel } from "../ControlPanel";
+import { ShopPanel as Panel } from "../ShopPanel";
 import { invoke } from "@tauri-apps/api/core";
 import { SHOP_ITEMS } from "../../../lib/constants";
 import { getAccessoryBehaviorProfile } from "../../../pets/accessoryBehavior";
 
 vi.mocked(invoke).mockResolvedValue(undefined);
+
+const ShopPanel = (props: Omit<ComponentProps<typeof Panel>, "onBought">) => (
+  <Panel {...props} onBought={() => {}} />
+);
 
 describe("ShopPanel", () => {
   beforeEach(() => {
@@ -70,6 +77,24 @@ describe("ShopPanel", () => {
     expect(invoke).toHaveBeenCalledWith("purchase_item", {
       itemId: SHOP_ITEMS[0].id,
     });
+  });
+
+  it("takes what was bought out of the shop, also without an event", async () => {
+    let pet: object = { ...defaultPet, ownedAccessories: [] };
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "get_pet_state") return pet;
+      if (command === "get_coin_balance") return { total: 100, spent: 0 };
+      if (command === "purchase_item")
+        return (pet = { ...pet, ownedAccessories: [SHOP_ITEMS[0].id] });
+      throw new Error("not part of this test");
+    });
+    const user = userEvent.setup();
+    render(<ControlPanel />);
+    await user.click(screen.getByRole("button", { name: "Shop" }));
+    expect(screen.queryByText("Owned")).toBeNull();
+    await user.click(screen.getAllByRole("button", { name: "Buy" })[0]);
+    expect(await screen.findByText("Owned")).toBeInTheDocument();
+    vi.mocked(invoke).mockResolvedValue(undefined);
   });
 
   it("renders item icons", () => {

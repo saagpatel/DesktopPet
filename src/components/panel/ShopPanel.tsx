@@ -7,11 +7,12 @@ import { CoinBadge } from "../shared/CoinBadge";
 interface Props {
   available: number;
   ownedAccessories: ShopItemId[];
+  onBought: () => void;
 }
 
-export function ShopPanel({ available, ownedAccessories }: Props) {
+export function ShopPanel({ available, ownedAccessories, onBought }: Props) {
   const handleBuy = async (itemId: ShopItemId) => {
-    await invokeMaybe("purchase_item", { itemId });
+    if (await invokeMaybe("purchase_item", { itemId })) onBought();
   };
 
   return (

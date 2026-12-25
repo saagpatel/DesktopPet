@@ -25,9 +25,10 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
 }
 
-/** macOS places windows and screens in one space of points, but each is reported in
- * its own pixels. Two screens of different scale only fit together in points. */
-const countsInPoints = () => navigator.userAgent.includes("Mac");
+/** macOS and Linux place windows and screens in one space of points, but each is
+ * reported in its own pixels. Two screens of different scale only fit together in
+ * points. Windows has one space of pixels. */
+const countsInPoints = () => !navigator.userAgent.includes("Windows");
 
 function toRect(
   position: { x: number; y: number },
