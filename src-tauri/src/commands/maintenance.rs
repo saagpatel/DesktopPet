@@ -118,7 +118,7 @@ fn snapshot_from_store(
 
 type Entry = (String, serde_json::Value);
 
-/// The two things an import needs from the store, so that a test can make one of them fail.
+/// The two things an import or a reset needs from the store, so that a test can make one of them fail.
 trait Entries {
     fn all(&self) -> Vec<Entry>;
     fn replace_all(&self, entries: Vec<Entry>) -> Result<(), String>;
@@ -187,11 +187,9 @@ fn replace_or_restore(store: &impl Entries, snapshot: AppSnapshot) -> Result<(),
         return Ok(());
     };
     match store.replace_all(previous) {
-        Ok(()) => Err(format!(
-            "Import save failed; previous data restored: {error}"
-        )),
+        Ok(()) => Err(format!("Could not save, previous data restored: {error}")),
         Err(rollback_error) => Err(format!(
-            "Import save failed: {error}; rollback also failed: {rollback_error}"
+            "Could not save: {error}; rollback also failed: {rollback_error}"
         )),
     }
 }
@@ -241,7 +239,7 @@ pub fn reset_app_state(
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
     let snapshot = AppSnapshot::default();
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    store.replace_all(snapshot_entries(snapshot.clone()))?;
+    replace_or_restore(&*store, snapshot.clone())?;
     emit_snapshot_refresh_events(&app, &snapshot);
     Ok("App data reset to defaults".to_string())
 }
