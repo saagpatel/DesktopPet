@@ -6,6 +6,7 @@ mod models;
 mod progression;
 mod start_alert;
 mod storage;
+mod store;
 
 use crate::events::{
     EVENT_TRAY_SET_PRESET, EVENT_TRAY_TIMER_PAUSE, EVENT_TRAY_TIMER_RESET, EVENT_TRAY_TIMER_RESUME,
@@ -26,7 +27,6 @@ pub fn run() {
     let app = tauri::Builder::default()
         .manage(StoreLock(Mutex::new(())))
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             commands::achievements::get_achievements,
             commands::achievements::get_achievement_stats,
@@ -177,20 +177,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    // Before `run`, which makes the windows. The store plugin takes data that it
-    // cannot read for no data, so it gets what was read and checked here.
+    // Before `run`, which makes the windows.
     let ready = app
         .path()
         .app_data_dir()
         .map_err(std::io::Error::other)
-        .and_then(|folder| copies::read(&folder.join("store.json")))
-        .and_then(|entries| {
-            storage::open_store(app.handle(), "store.json", entries)
-                .and_then(|store| storage::ensure_schema_version(&store))
-                .map_err(std::io::Error::other)
-        });
+        .and_then(|folder| storage::open(app.handle(), folder.join("store.json")));
     if let Err(error) = ready {
         start_alert::stop(&error);
     }
-    app.run(|_, _| {});
+    app.run(|app, event| storage::save_at_exit(app, &event));
 }

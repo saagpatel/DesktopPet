@@ -1,32 +1,48 @@
-use std::{path::Path, sync::Arc};
+use std::{io, path::PathBuf};
 
 use serde_json::json;
-use tauri::{AppHandle, Runtime};
-use tauri_plugin_store::{Store, StoreExt};
+use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
 use crate::{
-    copies::Entries,
+    copies,
     models::{
         AchievementState, CoinBalance, PetState, Settings, TimerRuntimeState,
         CURRENT_SCHEMA_VERSION,
     },
+    store::Store,
 };
 
 const UNREADABLE: &str = "The version of your saved data cannot be read. Nothing was changed.";
 
-/// Opens the store with the entries that were read and checked. By itself the plugin
-/// would read the file once more and take an error for no data. Afterwards
-/// `app.store` finds this store and reads nothing.
-pub fn open_store<R: Runtime>(
-    app: &AppHandle<R>,
-    path: impl AsRef<Path>,
-    entries: Entries,
-) -> Result<Arc<Store<R>>, String> {
-    app.store_builder(path)
-        .create_new()
-        .defaults(entries.into_iter().collect())
-        .build()
-        .map_err(|error| format!("Your saved data cannot be opened. ({error})"))
+/// Reads what is saved and brings it up to date. From then on the commands find it.
+pub fn open<R: Runtime>(app: &AppHandle<R>, file: PathBuf) -> io::Result<()> {
+    let entries = copies::read(&file)?;
+    let store = Store::new(file, entries);
+    ensure_schema_version(&store).map_err(io::Error::other)?;
+    app.manage(store);
+    Ok(())
+}
+
+/// How the commands get the store that was opened at the start.
+pub trait StoreExt {
+    fn store(&self, name: &str) -> Result<Store, String>;
+}
+
+impl<R: Runtime> StoreExt for AppHandle<R> {
+    fn store(&self, name: &str) -> Result<Store, String> {
+        self.try_state::<Store>()
+            .filter(|store| store.is_named(name))
+            .map(|store| store.inner().clone())
+            .ok_or_else(|| format!("{name} is not open"))
+    }
+}
+
+/// Most commands leave the saving to the store, which waits a moment. When the app ends
+/// in that moment, this is the last chance.
+pub fn save_at_exit<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
+    if let (RunEvent::Exit, Some(store)) = (event, app.try_state::<Store>()) {
+        store.save_changes();
+    }
 }
 
 fn normalized_schema(existing: Option<u64>) -> Result<u32, String> {
@@ -36,7 +52,7 @@ fn normalized_schema(existing: Option<u64>) -> Result<u32, String> {
     }
 }
 
-fn migrate_store<R: Runtime>(store: &Store<R>, mut version: u32) -> Result<u32, String> {
+fn migrate_store(store: &Store, mut version: u32) -> Result<u32, String> {
     if version > CURRENT_SCHEMA_VERSION {
         return Err("Your saved data is from a newer Desktop Pet. Nothing was changed.".into());
     }
@@ -69,7 +85,7 @@ fn migrate_store<R: Runtime>(store: &Store<R>, mut version: u32) -> Result<u32, 
 }
 
 /// Saves only what it has changed, so an ordinary start writes nothing.
-pub fn ensure_schema_version<R: Runtime>(store: &Store<R>) -> Result<u32, String> {
+fn ensure_schema_version(store: &Store) -> Result<u32, String> {
     let existing = match store.get("schema_version") {
         Some(value) => Some(value.as_u64().ok_or_else(|| UNREADABLE.to_string())?),
         None => None,
@@ -103,107 +119,62 @@ pub fn ensure_schema_version<R: Runtime>(store: &Store<R>) -> Result<u32, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::copies::tests::Folder;
+    use std::fs;
 
-    /// The plugin's own read fails here, while a save still works.
-    #[cfg(unix)]
     #[test]
-    fn the_checked_entries_survive_when_a_second_read_fails() {
-        use crate::copies::{self, tests::Folder};
-        use std::{fs, os::unix::fs::PermissionsExt};
-        use tauri::test::{mock_builder, mock_context, noop_assets};
-        let folder = Folder::with(b"{\"coins\": {\"total\": 285, \"spent\": 0}, \"old\": 1}");
-        let rights = |mode| {
-            fs::set_permissions(folder.file(), fs::Permissions::from_mode(mode)).unwrap();
-        };
-        let app = mock_builder()
-            .plugin(tauri_plugin_store::Builder::default().build())
-            .build(mock_context(noop_assets()))
-            .unwrap();
-
-        let entries = copies::read(&folder.file()).unwrap();
-        rights(0o200);
-        if fs::read(folder.file()).is_ok() {
-            return; // Root may do everything.
-        }
-        let store = open_store(app.handle(), folder.file(), entries).unwrap();
-        ensure_schema_version(&store).unwrap();
-
-        // The commands get this very store, and what is deleted stays deleted.
-        let same = app.store(folder.file()).unwrap();
-        assert!(Arc::ptr_eq(&store, &same));
-        assert!(same.delete("old"));
-        assert_eq!(same.get("old"), None);
-        same.save().unwrap();
-
-        rights(0o600);
-        let saved: Entries = serde_json::from_slice(&fs::read(folder.file()).unwrap()).unwrap();
-        assert_eq!(saved["coins"], json!({ "total": 285, "spent": 0 }));
-        assert_eq!(saved["schema_version"], CURRENT_SCHEMA_VERSION);
-        assert!(!saved.contains_key("old"));
+    fn a_change_right_before_the_exit_is_saved() {
+        let folder = Folder::with(b"{}");
+        let app = tauri::test::mock_app();
+        open(app.handle(), folder.file()).unwrap();
+        let store = app.handle().store("store.json").unwrap();
+        assert!(app.handle().store("other.json").is_err());
+        store.set("coins", json!(6));
+        save_at_exit(app.handle(), &RunEvent::Ready);
+        assert_ne!(copies::read(&folder.file()).unwrap()["coins"], 6);
+        save_at_exit(app.handle(), &RunEvent::Exit);
+        assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 6);
     }
 
-    /// Right after the call, and not only when the plugin saves by itself.
+    /// Right after the call, and not only when the store saves by itself.
     #[test]
     fn data_that_was_brought_up_to_date_is_saved_or_the_start_stops() {
-        use crate::copies::{self, tests::Folder};
-        use std::fs;
-        use tauri::test::{mock_builder, mock_context, noop_assets};
-        let app = mock_builder()
-            .plugin(tauri_plugin_store::Builder::default().build())
-            .build(mock_context(noop_assets()))
-            .unwrap();
         // Nothing is missing, so the version alone has to lead to a save.
         let old = br#"{"schema_version": 4, "pet": {"accessories": ["scarf"]}, "coins": {},
             "settings": {}, "timer_runtime": {}, "achievement_state": {}}"#;
 
         let folder = Folder::with(old);
-        let entries = copies::read(&folder.file()).unwrap();
-        let store = open_store(app.handle(), folder.file(), entries).unwrap();
-        ensure_schema_version(&store).unwrap();
-        let saved: Entries = serde_json::from_slice(&fs::read(folder.file()).unwrap()).unwrap();
+        let app = tauri::test::mock_app();
+        open(app.handle(), folder.file()).unwrap();
+        let saved = copies::read(&folder.file()).unwrap();
         assert_eq!(saved["schema_version"], CURRENT_SCHEMA_VERSION);
-        assert_eq!(saved["pet"], store.get("pet").unwrap());
-        assert_ne!(saved["pet"], json!({ "accessories": ["scarf"] }));
+        assert_eq!(saved["pet"]["ownedAccessories"], json!(["scarf"]));
 
         let folder = Folder::with(old);
-        let entries = copies::read(&folder.file()).unwrap();
-        let store = open_store(app.handle(), folder.file(), entries).unwrap();
-        let mut rights = fs::metadata(folder.file()).unwrap().permissions();
-        rights.set_readonly(true);
-        fs::set_permissions(folder.file(), rights).unwrap();
-        if fs::File::options().write(true).open(folder.file()).is_ok() {
-            return; // Root may do everything.
-        }
-        let error = ensure_schema_version(&store).unwrap_err();
+        folder.block_saving();
+        let app = tauri::test::mock_app();
+        let error = open(app.handle(), folder.file()).unwrap_err().to_string();
         assert!(error.contains("could not be saved"), "{error}");
         assert_eq!(fs::read(folder.file()).unwrap(), old);
+        assert!(app.handle().store("store.json").is_err());
     }
 
     #[test]
     fn a_start_with_data_that_is_up_to_date_writes_nothing() {
-        use crate::copies::{self, tests::Folder};
-        use std::fs;
-        use tauri::test::{mock_builder, mock_context, noop_assets};
-        let folder = Folder::with(b"{}");
-        let start = || {
-            let app = mock_builder()
-                .plugin(tauri_plugin_store::Builder::default().build())
-                .build(mock_context(noop_assets()))
-                .unwrap();
-            let entries = copies::read(&folder.file()).unwrap();
-            (app, entries)
-        };
-        let (app, entries) = start();
-        let store = open_store(app.handle(), folder.file(), entries).unwrap();
-        ensure_schema_version(&store).unwrap();
-        assert!(fs::read(folder.file()).unwrap().len() > 2);
+        let folder = Folder::with(b"{\"old\": 1}");
+        open(tauri::test::mock_app().handle(), folder.file()).unwrap();
+        let mut saved = copies::read(&folder.file()).unwrap();
+        assert_eq!(saved["schema_version"], CURRENT_SCHEMA_VERSION);
+        assert_eq!(saved["old"], 1);
 
-        // Somebody puts another file there after it was read.
-        let (app, entries) = start();
-        fs::write(folder.file(), b"restored").unwrap();
-        let store = open_store(app.handle(), folder.file(), entries).unwrap();
-        ensure_schema_version(&store).unwrap();
-        assert_eq!(fs::read(folder.file()).unwrap(), b"restored");
+        // In one line, which is not how the app writes it.
+        saved.remove("old");
+        let line = serde_json::to_vec(&saved).unwrap();
+        fs::write(folder.file(), &line).unwrap();
+        let app = tauri::test::mock_app();
+        open(app.handle(), folder.file()).unwrap();
+        save_at_exit(app.handle(), &RunEvent::Exit);
+        assert_eq!(fs::read(folder.file()).unwrap(), line);
     }
 
     #[test]
