@@ -413,9 +413,10 @@ mod tests {
         store.set("coins", json!(1));
         let (writing, is_writing) = std::sync::mpsc::channel();
         let (go_on, may_go_on) = std::sync::mpsc::channel();
+        let same = store.clone();
         thread::scope(|scope| {
-            let first = scope.spawn(|| {
-                store.0.save(true, |file, bytes| {
+            let first = scope.spawn(move || {
+                same.0.save(true, |file, bytes| {
                     writing.send(()).unwrap();
                     may_go_on.recv().unwrap();
                     file.write_all(bytes)
