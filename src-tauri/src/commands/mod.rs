@@ -3,6 +3,7 @@ pub mod coins;
 pub mod customization;
 pub mod goals;
 pub mod maintenance;
+pub mod panel;
 pub mod pet;
 pub mod pomodoro;
 pub mod power;
