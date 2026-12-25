@@ -20,13 +20,12 @@ const ENTRY_NAMES: Record<string, string> = {
   daily_summaries: "daily stats",
   customization_loadouts: "saved looks",
   pet_events: "pet events",
+  pet_active_quest: "quest",
   achievement_state: "achievements",
 };
 
 function namesOf(entries: string[]) {
-  // The other entries all belong to quests.
-  const names = entries.map((entry) => ENTRY_NAMES[entry] ?? "quests");
-  return [...new Set(names)].join(", ");
+  return entries.map((entry) => ENTRY_NAMES[entry] ?? entry).join(", ");
 }
 
 function FilePath({ path }: { path: string }) {
@@ -110,7 +109,7 @@ export function DamagedDataNotice() {
               <p>
                 This is about: {namesOf(entries)}. The app leaves it as it is
                 and shows starting values. Changes to it are not saved, and
-                finished sessions may not count.
+                finished sessions and tasks may not count.
               </p>
               {timerDamaged && (
                 <p>

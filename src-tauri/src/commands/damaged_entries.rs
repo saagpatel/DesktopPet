@@ -317,8 +317,12 @@ fn the_panel_is_told_what_was_kept_and_which_entries_are_damaged() {
     assert_eq!(std::fs::read(&first.kept[0]).unwrap(), b"{\"coins\":");
     assert!(first.entries.is_empty());
 
-    // A later start still knows the file, and finds the entries.
-    std::fs::write(folder.file(), b"{\"pet\": 5, \"coins\": []}").unwrap();
+    // A later start still knows the file, and finds the entries a person would miss.
+    std::fs::write(
+        folder.file(),
+        b"{\"pet\": 5, \"coins\": [], \"pet_last_quest_kind\": 5}",
+    )
+    .unwrap();
     let app = start(&folder);
     assert_eq!(told(&app).kept, first.kept);
     assert_eq!(told(&app).entries, ["pet", "coins"]);

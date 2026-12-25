@@ -80,10 +80,11 @@ describe("DamagedDataNotice", () => {
   });
 
   it("names damaged entries, and again after the next start", async () => {
-    const entries = ["pet", "pet_last_quest_kind", "pet_active_quest"];
+    const entries = ["pet", "pet_active_quest"];
     const first = await open({ entries });
-    expect(notice()).toHaveTextContent("This is about: pet, quests.");
+    expect(notice()).toHaveTextContent("This is about: pet, quest.");
     expect(notice()).toHaveTextContent("import a backup or reset the app");
+    expect(notice()).toHaveTextContent("sessions and tasks may not count");
     expect(notice()).not.toHaveTextContent("running timer");
     expect(screen.getByText(FILE)).toBeInTheDocument();
 
@@ -91,11 +92,11 @@ describe("DamagedDataNotice", () => {
     await comeBack({ entries });
     expect(notice()).toBeEmptyDOMElement();
     await comeBack({ entries: [...entries, "coins"] });
-    expect(notice()).toHaveTextContent("pet, quests, coins");
+    expect(notice()).toHaveTextContent("pet, quest, coins");
 
     first.unmount();
     await open({ entries });
-    expect(notice()).toHaveTextContent("pet, quests");
+    expect(notice()).toHaveTextContent("pet, quest");
   });
 
   it("goes away when a reset has repaired the timer", async () => {
