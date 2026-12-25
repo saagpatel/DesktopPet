@@ -1,5 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsPanel } from "../SettingsPanel";
 import type { SettingsPanelProps } from "../SettingsPanel";
@@ -252,5 +259,56 @@ describe("SettingsPanel data operations", () => {
 
     expect(props.onRecoverPetWindow).toHaveBeenCalledTimes(1);
     await screen.findByText("Pet moved back on screen");
+  });
+});
+
+describe("SettingsPanel toasts", () => {
+  function Live({ whitelist }: { whitelist: string[] }) {
+    const [events, setEvents] = useState(whitelist);
+    return (
+      <SettingsPanel
+        {...createProps({
+          settings: {
+            ...baseSettings,
+            toastNotificationsEnabled: true,
+            notificationWhitelist: events,
+          },
+          onSetNotificationWhitelist: (next) => {
+            saved.push(next);
+            setEvents(next);
+          },
+        })}
+      />
+    );
+  }
+  let saved: string[][] = [];
+  beforeEach(() => {
+    saved = [];
+  });
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+
+  it("clears the last event and picks others again", async () => {
+    const user = userEvent.setup();
+    render(<Live whitelist={["session_complete"]} />);
+    expect(box("A session is complete")).toBeChecked();
+
+    await user.click(box("A session is complete"));
+    await user.click(box("The timer stops"));
+    await user.click(box("A break starts"));
+
+    expect(saved).toEqual([[], ["timer_idle"], ["break_start", "timer_idle"]]);
+    expect(box("A session is complete")).not.toBeChecked();
+    expect(box("A break starts")).toBeChecked();
+  });
+
+  it("offers every event once, by name, in one group", () => {
+    render(<Live whitelist={[]} />);
+    const group = screen.getByRole("group", { name: "Show a toast when" });
+    expect(within(group).getAllByRole("checkbox")).toHaveLength(4);
+  });
+
+  it("cannot be changed while toasts are off", () => {
+    render(<SettingsPanel {...createProps()} />);
+    expect(box("A session is complete")).toBeDisabled();
   });
 });

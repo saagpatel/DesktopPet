@@ -50,6 +50,9 @@ export interface DailyGoal {
   date: string;
 }
 
+export type NotificationEvent =
+  "session_start" | "break_start" | "session_complete" | "timer_idle";
+
 export interface Settings {
   timerPreset: TimerPreset;
   notificationsEnabled: boolean;
