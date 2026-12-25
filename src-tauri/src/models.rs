@@ -435,6 +435,18 @@ impl Default for AppSnapshot {
     }
 }
 
+/// What the panel has to tell about the saved data. Nothing, most of the time.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DamagedData {
+    /// The saved file.
+    pub file: String,
+    /// Whole files that could not be read and were moved away at a start.
+    pub kept: Vec<String>,
+    /// Entries of the saved file that cannot be read. No command changes them.
+    pub entries: Vec<&'static str>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppDiagnostics {

@@ -234,3 +234,24 @@ fn a_reset_and_an_import_are_the_way_out() {
         }
     }
 }
+
+#[test]
+fn the_panel_is_told_what_was_kept_and_which_entries_are_damaged() {
+    let folder = Folder::with(b"{\"coins\":");
+    let told =
+        |app: &App<MockRuntime>| maintenance::get_damaged_data(app.handle().clone()).unwrap();
+    let first = told(&start(&folder));
+    assert_eq!(first.file, folder.file().display().to_string());
+    assert_eq!(first.kept.len(), 1);
+    assert_eq!(std::fs::read(&first.kept[0]).unwrap(), b"{\"coins\":");
+    assert!(first.entries.is_empty());
+
+    // A later start still knows the file, and finds the entries.
+    std::fs::write(folder.file(), b"{\"pet\": 5, \"coins\": []}").unwrap();
+    let app = start(&folder);
+    assert_eq!(told(&app).kept, first.kept);
+    assert_eq!(told(&app).entries, ["pet", "coins"]);
+    let (handle, lock) = arguments(&app);
+    maintenance::reset_app_state(handle, lock).unwrap();
+    assert!(told(&app).entries.is_empty());
+}

@@ -76,6 +76,7 @@ pub fn run() {
             commands::maintenance::import_app_snapshot,
             commands::maintenance::reset_app_state,
             commands::maintenance::get_app_diagnostics,
+            commands::maintenance::get_damaged_data,
             commands::tray::set_tray_badge,
         ])
         .setup(|app| {

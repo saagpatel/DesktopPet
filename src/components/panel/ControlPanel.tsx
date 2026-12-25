@@ -24,6 +24,7 @@ import { StatsPanel } from "./StatsPanel";
 import { CustomizationPanel } from "./CustomizationPanel";
 import { PetPanel } from "./PetPanel";
 import { AchievementsPanel } from "./AchievementsPanel";
+import { DamagedDataNotice } from "./DamagedDataNotice";
 
 type Tab =
   | "timer"
@@ -190,6 +191,7 @@ export function ControlPanel() {
         className="flex-1 overflow-y-auto p-4"
         style={{ color: "var(--text-color)" }}
       >
+        <DamagedDataNotice />
         {tab === "timer" && (
           <TimerDisplay
             phase={pomo.phase}

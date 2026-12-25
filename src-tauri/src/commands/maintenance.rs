@@ -1,7 +1,12 @@
 use crate::AppHandle;
-use crate::{storage::StoreExt, store::Store};
+use crate::{
+    copies,
+    storage::{unreadable_entries, StoreExt},
+    store::Store,
+};
 use serde::de::DeserializeOwned;
 use serde_json::json;
+use std::path::Path;
 use tauri::Emitter;
 
 use crate::{
@@ -9,7 +14,7 @@ use crate::{
         EVENT_ANALYTICS_CHANGED, EVENT_COINS_CHANGED, EVENT_GOALS_CHANGED, EVENT_PET_STATE_CHANGED,
         EVENT_PROFILE_CHANGED, EVENT_SETTINGS_CHANGED, EVENT_TIMER_RUNTIME_CHANGED,
     },
-    models::{AppDiagnostics, AppSnapshot, CURRENT_SCHEMA_VERSION},
+    models::{AppDiagnostics, AppSnapshot, DamagedData, CURRENT_SCHEMA_VERSION},
 };
 
 fn sanitize_snapshot(mut snapshot: AppSnapshot) -> AppSnapshot {
@@ -243,6 +248,19 @@ pub fn reset_app_state(
     replace_or_restore(&store, snapshot.clone())?;
     emit_snapshot_refresh_events(&app, &snapshot);
     Ok("App data reset to defaults".to_string())
+}
+
+#[tauri::command]
+pub fn get_damaged_data(app: AppHandle) -> Result<DamagedData, String> {
+    let store = app.store("store.json").map_err(|e| e.to_string())?;
+    let text = |path: &Path| path.display().to_string();
+    // Without the folder, the entries are still worth telling.
+    let kept = copies::moved_away(store.file()).unwrap_or_default();
+    Ok(DamagedData {
+        file: text(store.file()),
+        kept: kept.iter().map(|path| text(path)).collect(),
+        entries: unreadable_entries(&store),
+    })
 }
 
 #[tauri::command]

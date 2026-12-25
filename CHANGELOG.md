@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The panel says when saved data was damaged, where it is and what you can do.
+
 ### Changed
 
 - The app no longer replaces saved data that it is not allowed to read. It does not start then. On a Mac, an alert says why.

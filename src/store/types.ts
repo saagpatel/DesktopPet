@@ -227,6 +227,15 @@ export interface AppSnapshot {
   breakEvents: string[];
 }
 
+export interface DamagedData {
+  /** The saved file. */
+  file: string;
+  /** Whole files that could not be read and were moved away at a start. */
+  kept: string[];
+  /** Entries of the saved file that cannot be read. */
+  entries: string[];
+}
+
 export interface AppDiagnostics {
   appVersion: string;
   schemaVersion: number;

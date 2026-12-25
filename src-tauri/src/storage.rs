@@ -50,6 +50,16 @@ pub const REWARD_ENTRIES: &[&str] = &["goals", "break_events", "user_progress", 
 /// What a finished session adds to besides, with the quest it may complete.
 pub const QUEST_ENTRIES: &[&str] = &["coins", "pet", "pet_active_quest", "pet_events"];
 
+/// The entries that are there but do not fit their type.
+pub fn unreadable_entries(store: &Store) -> Vec<&'static str> {
+    let damaged = |(key, fits): &&(&str, Fits)| store.get(key).is_some_and(|value| !fits(&value));
+    ENTRIES
+        .iter()
+        .filter(damaged)
+        .map(|(key, _)| *key)
+        .collect()
+}
+
 /// For a change to several entries: an error before the first one is written.
 pub fn require_readable(store: &Store, keys: &[&str]) -> Result<(), String> {
     for (key, fits) in ENTRIES.iter().filter(|(key, _)| keys.contains(key)) {

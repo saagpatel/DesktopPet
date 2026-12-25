@@ -15,6 +15,9 @@ use crate::store::create_private;
 const CANNOT_BE_READ: &str =
     "Your saved data cannot be read or must not be changed. It is as it was";
 
+/// How the names of damaged data begin.
+const KEPT: &str = "store.damaged-";
+
 /// Sorted, so that the file always has the same order.
 pub type Entries = BTreeMap<String, Value>;
 
@@ -66,8 +69,21 @@ fn read_or_start_fresh(
 fn move_away(file: &Path) -> io::Result<PathBuf> {
     let time = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let id = uuid::Uuid::new_v4().simple();
-    let kept = file.with_file_name(format!("store.damaged-{time}-{id}.json"));
+    let kept = file.with_file_name(format!("{KEPT}{time}-{id}.json"));
     fs::rename(file, &kept)?;
+    Ok(kept)
+}
+
+/// What was moved away at this start and at earlier ones, oldest first.
+pub fn moved_away(file: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut kept = Vec::new();
+    for entry in fs::read_dir(file.parent().unwrap_or(Path::new("")))? {
+        let name = entry?.file_name();
+        if name.to_string_lossy().starts_with(KEPT) {
+            kept.push(file.with_file_name(name));
+        }
+    }
+    kept.sort();
     Ok(kept)
 }
 
