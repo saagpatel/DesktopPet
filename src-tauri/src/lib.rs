@@ -186,5 +186,8 @@ pub fn run() {
     if let Err(error) = ready {
         start_alert::stop(&error);
     }
-    app.run(|app, event| storage::save_at_exit(app, &event));
+    app.run(|app, event| {
+        commands::timer_runtime::save_at_exit(app, &event);
+        storage::save_at_exit(app, &event);
+    });
 }
