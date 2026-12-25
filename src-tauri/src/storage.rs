@@ -68,7 +68,9 @@ fn migrate_store<R: Runtime>(store: &Store<R>, mut version: u32) -> Result<u32, 
     Ok(version)
 }
 
+/// Saves only what it has changed, so an ordinary start writes nothing.
 pub fn ensure_schema_version<R: Runtime>(store: &Store<R>) -> Result<u32, String> {
+    let before = store.entries();
     let existing = match store.get("schema_version") {
         Some(value) => Some(value.as_u64().ok_or_else(|| UNREADABLE.to_string())?),
         None => None,
@@ -96,7 +98,9 @@ pub fn ensure_schema_version<R: Runtime>(store: &Store<R>) -> Result<u32, String
         store.set("achievement_state", json!(AchievementState::default()));
     }
 
-    store.save().map_err(not_saved)?;
+    if store.entries() != before {
+        store.save().map_err(not_saved)?;
+    }
 
     Ok(current)
 }
@@ -109,7 +113,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_checked_entries_survive_when_a_second_read_fails() {
-        use crate::copies::{tests::Folder, Copies};
+        use crate::copies::{self, tests::Folder};
         use std::{fs, os::unix::fs::PermissionsExt};
         use tauri::test::{mock_builder, mock_context, noop_assets};
         let folder = Folder::with(b"{\"coins\": {\"total\": 285, \"spent\": 0}, \"old\": 1}");
@@ -121,7 +125,7 @@ mod tests {
             .build(mock_context(noop_assets()))
             .unwrap();
 
-        let (_copies, entries) = Copies::check(folder.file()).unwrap();
+        let entries = copies::read(&folder.file()).unwrap();
         rights(0o200);
         fs::read(folder.file()).unwrap_err();
         let store = open_store(app.handle(), folder.file(), entries).unwrap();
@@ -139,6 +143,33 @@ mod tests {
         assert_eq!(saved["coins"], json!({ "total": 285, "spent": 0 }));
         assert_eq!(saved["schema_version"], CURRENT_SCHEMA_VERSION);
         assert!(!saved.contains_key("old"));
+    }
+
+    #[test]
+    fn a_start_with_data_that_is_up_to_date_writes_nothing() {
+        use crate::copies::{self, tests::Folder};
+        use std::fs;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+        let folder = Folder::with(b"{}");
+        let start = || {
+            let app = mock_builder()
+                .plugin(tauri_plugin_store::Builder::default().build())
+                .build(mock_context(noop_assets()))
+                .unwrap();
+            let entries = copies::read(&folder.file()).unwrap();
+            (app, entries)
+        };
+        let (app, entries) = start();
+        let store = open_store(app.handle(), folder.file(), entries).unwrap();
+        ensure_schema_version(&store).unwrap();
+        assert!(fs::read(folder.file()).unwrap().len() > 2);
+
+        // Somebody puts another file there after it was read.
+        let (app, entries) = start();
+        fs::write(folder.file(), b"restored").unwrap();
+        let store = open_store(app.handle(), folder.file(), entries).unwrap();
+        ensure_schema_version(&store).unwrap();
+        assert_eq!(fs::read(folder.file()).unwrap(), b"restored");
     }
 
     #[test]

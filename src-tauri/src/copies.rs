@@ -1,106 +1,72 @@
-//! The private folder `store.copies` beside the app's saved data. What cannot be
-//! read is kept there.
+//! Reads the app's saved data at the start. What is damaged is kept in the private
+//! folder `store.copies` beside it, before the app starts fresh.
 
 use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
 };
 
 use serde_json::Value;
 
 const CANNOT_BE_READ: &str =
     "Your saved data cannot be read or must not be changed. It is as it was";
-const CANNOT_BE_STORED: &str = "Your data cannot be stored";
-
 /// Sorted, so that the file always has the same order.
 pub type Entries = BTreeMap<String, Value>;
 
 /// Waits until what was written is on the disk itself. The path says of what.
 pub type Flush = Box<dyn Fn(&Path, &File) -> io::Result<()> + Send + Sync>;
 
-pub struct Copies {
-    file: PathBuf,
+/// What is saved in `file`. It has to be readable and writable. A file that is not
+/// there or empty has nothing yet. What is not a JSON object is kept first. The file
+/// itself is never changed, and nothing else is touched as long as it is good.
+pub fn read(file: &Path) -> io::Result<Entries> {
+    read_with(file, Box::new(|_, file| flush(file)))
+}
+
+fn read_with(file: &Path, flush: Flush) -> io::Result<Entries> {
+    let closed = |error| explain(error, CANNOT_BE_READ, file);
+    let Some(mut store) = open_store(file).map_err(closed)? else {
+        return Ok(Entries::new());
+    };
+    let mut bytes = Vec::new();
+    store.read_to_end(&mut bytes).map_err(closed)?;
+    if bytes.is_empty() {
+        return Ok(Entries::new());
+    }
+    serde_json::from_slice(&bytes).or_else(|error| {
+        let kept = Copies::beside(file, flush)
+            .and_then(|copies| copies.keep("damaged", &bytes))
+            .map_err(|error| {
+                let text = "Your saved data is damaged, and a copy of it could not be stored. It is as it was";
+                explain(error, text, file)
+            })?;
+        eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
+        Ok(Entries::new())
+    })
+}
+
+struct Copies {
     folder: PathBuf,
     /// The folder that was opened and closed to others. Copies are made in it.
     #[cfg(unix)]
     copies_dir: File,
     flush: Flush,
-    /// Whether the names beside the file are on the disk.
-    names_are_flushed: AtomicBool,
 }
 
 impl Copies {
-    /// Everything that has to be right before the app may write into `file`, and what
-    /// is in it. It has to be readable and writable, and what is not a JSON object is
-    /// copied first. A file that is not there is made. After an error no data changed.
-    pub fn check(file: PathBuf) -> io::Result<(Self, Entries)> {
-        Self::check_with(file, Box::new(|_, file| flush(file)))
-    }
-
-    fn check_with(file: PathBuf, flush: Flush) -> io::Result<(Self, Entries)> {
-        let (copies, mut store) = Self::open(file, flush)?;
-        let mut bytes = Vec::new();
-        // From the file that was opened and checked, whatever is at its path by now.
-        store
-            .read_to_end(&mut bytes)
-            .map_err(|error| explain(error, CANNOT_BE_READ, &copies.file))?;
-        // Just made, or cut short to nothing. The first save fills it.
-        let entries = if bytes.is_empty() {
-            Entries::new()
-        } else {
-            copies.entries_of(&bytes)?
-        };
-        Ok((copies, entries))
-    }
-
-    fn open(file: PathBuf, flush: Flush) -> io::Result<(Self, File)> {
+    fn beside(file: &Path, flush: Flush) -> io::Result<Self> {
         let folder = file.with_extension("copies");
-        let unusable = |error| {
-            explain(
-                error,
-                "The folder for copies cannot be used. Your saved data is as it was",
-                &folder,
-            )
-        };
         #[cfg(unix)]
-        let copies_dir = make_private(&folder).map_err(unusable)?;
+        let copies_dir = make_private(&folder)?;
         #[cfg(not(unix))]
-        make_private(&folder).map_err(unusable)?;
-        let closed = |error| explain(error, CANNOT_BE_READ, &file);
-        let store = match open_store(&file).map_err(closed)? {
-            Some(store) => store,
-            None => match create_new(&file) {
-                Ok(store) => store,
-                // Not over a file that got the name in the meantime.
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => open_store(&file)
-                    .and_then(|store| store.ok_or(ErrorKind::NotFound.into()))
-                    .map_err(closed)?,
-                Err(error) => return Err(explain(error, CANNOT_BE_STORED, &file)),
-            },
-        };
-        let copies = Self {
-            file,
+        make_private(&folder)?;
+        Ok(Self {
             folder,
             #[cfg(unix)]
             copies_dir,
             flush,
-            names_are_flushed: AtomicBool::new(false),
-        };
-        Ok((copies, store))
-    }
-
-    /// Without any entries when the bytes are not a JSON object. Then they are kept.
-    fn entries_of(&self, bytes: &[u8]) -> io::Result<Entries> {
-        serde_json::from_slice(bytes).or_else(|error| {
-            let kept = self.keep("damaged", bytes).map_err(|error| {
-                let text = "Your saved data is damaged, and a copy of it could not be stored. It is as it was";
-                explain(error, text, &self.file)
-            })?;
-            eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
-            Ok(Entries::new())
         })
     }
 
@@ -137,22 +103,13 @@ impl Copies {
         let _ = fs::remove_file(path);
     }
 
-    /// A new name survives a power cut only after its folder is flushed: the one of
-    /// the copies each time, and the one it is in after the start.
+    /// A new name survives a power cut only after its folder is flushed: the one of the
+    /// copy, and the one of the folder it is in.
     fn flush_names(&self) -> io::Result<()> {
-        self.flush_names_beside_file()?;
+        if let Some(outer) = self.folder.parent() {
+            self.flush_folder(outer)?;
+        }
         self.flush_copies_folder()
-    }
-
-    fn flush_names_beside_file(&self) -> io::Result<()> {
-        if self.names_are_flushed.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        if let Some(folder) = self.file.parent() {
-            self.flush_folder(folder)?;
-        }
-        self.names_are_flushed.store(true, Ordering::Relaxed);
-        Ok(())
     }
 
     fn flush_folder(&self, folder: &Path) -> io::Result<()> {
@@ -207,13 +164,10 @@ fn open_store(path: &Path) -> io::Result<Option<File>> {
     }
 }
 
-/// Makes a file that was not there before, for the owner only.
+/// Makes a file that was not there before.
+#[cfg(not(unix))]
 fn create_new(path: &Path) -> io::Result<File> {
-    let mut options = File::options();
-    options.read(true).write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
+    File::options().write(true).create_new(true).open(path)
 }
 
 /// A new file in the opened folder, not through a name that was put in its place.
@@ -387,14 +341,15 @@ pub mod tests {
             self.0.join("store.copies")
         }
 
-        fn check(&self) -> io::Result<Copies> {
-            Copies::check(self.file()).map(|(copies, _)| copies)
+        fn check(&self) -> io::Result<Entries> {
+            read(&self.file())
         }
 
         /// What is in the folder with the copies.
         fn copy_names(&self) -> Vec<String> {
             let mut names: Vec<_> = fs::read_dir(self.copies())
-                .unwrap()
+                .into_iter()
+                .flatten()
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
                 .collect();
             names.sort();
@@ -428,52 +383,26 @@ pub mod tests {
         }
     }
 
+    /// Nothing is made or changed, so a start is what it always was.
     #[test]
-    fn good_data_and_no_data_need_no_copy() {
+    fn good_data_and_no_data_need_nothing() {
         let folder = Folder::with(b"{\"coins\": 5}");
-        let (_copies, entries) = Copies::check(folder.file()).unwrap();
-        assert_eq!(entries["coins"], 5);
-        assert_eq!(folder.copy_names(), NONE);
-
-        let folder = Folder::new();
-        let file = folder.0.join("not there yet/store.json");
-        let (_copies, entries) = Copies::check(file.clone()).unwrap();
-        assert!(entries.is_empty());
-        assert_eq!(fs::read(&file).unwrap(), b"");
-    }
-
-    /// Another start has made the file and ended before its first save.
-    #[test]
-    fn an_empty_file_is_a_new_one() {
-        let folder = Folder::with(b"");
-        let (_copies, entries) = Copies::check(folder.file()).unwrap();
-        assert!(entries.is_empty());
-        assert_eq!(folder.copy_names(), NONE);
-    }
-
-    /// The folder of the copies is there, but nothing new can be made beside it.
-    #[cfg(unix)]
-    #[test]
-    fn a_file_that_cannot_be_made_stops_the_start() {
-        use std::os::unix::fs::PermissionsExt;
-        let folder = Folder::new();
-        fs::create_dir(folder.copies()).unwrap();
-        let rights = |mode| fs::set_permissions(&folder.0, fs::Permissions::from_mode(mode));
-        rights(0o555).unwrap();
-        let checked = folder.check();
-        rights(0o755).unwrap();
-        let error = checked.err().unwrap();
-        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-        assert!(error.to_string().contains("cannot be stored"), "{error}");
-        assert!(!folder.file().exists());
-    }
-
-    #[test]
-    fn a_new_file_never_replaces_one_that_is_there() {
-        let folder = Folder::with(b"{\"coins\": 5}");
-        let error = create_new(&folder.file()).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        // Not a folder. It is in nobody's way as long as no copy is needed.
+        fs::write(folder.copies(), b"mine").unwrap();
+        assert_eq!(folder.check().unwrap()["coins"], 5);
+        assert_eq!(fs::read(folder.copies()).unwrap(), b"mine");
         assert_eq!(fs::read(folder.file()).unwrap(), b"{\"coins\": 5}");
+
+        let folder = Folder::with(b"");
+        assert!(folder.check().unwrap().is_empty());
+        assert!(!folder.copies().exists());
+
+        let folder = Folder::new();
+        assert!(folder.check().unwrap().is_empty());
+        assert!(read(&folder.0.join("not there yet/store.json"))
+            .unwrap()
+            .is_empty());
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
     }
 
     /// The copy, its name and the name of its folder are on the disk, or the start
@@ -493,7 +422,7 @@ pub mod tests {
                     false => Ok(()),
                 }
             };
-            let checked = Copies::check_with(folder.file(), Box::new(flush));
+            let checked = read_with(&folder.file(), Box::new(flush));
             let names = log.lock().unwrap().clone();
             (checked.err().map(|error| error.to_string()), names)
         };
@@ -559,7 +488,7 @@ pub mod tests {
         let (send, recv) = std::sync::mpsc::channel();
         let file = folder.file();
         std::thread::spawn(move || {
-            let _ = send.send(Copies::check(file));
+            let _ = send.send(read(&file));
         });
         let checked = recv
             .recv_timeout(std::time::Duration::from_secs(2))
@@ -601,8 +530,8 @@ pub mod tests {
     #[cfg(unix)]
     #[test]
     fn a_replaced_copies_folder_gets_nothing() {
-        let folder = Folder::with(b"{\"coins\": 5}");
-        let copies = folder.check().unwrap();
+        let folder = Folder::new();
+        let copies = Copies::beside(&folder.file(), Box::new(|_, _| Ok(()))).unwrap();
         let moved = folder.0.join("moved");
         fs::rename(folder.copies(), &moved).unwrap();
         fs::create_dir(folder.copies()).unwrap();
@@ -641,7 +570,7 @@ pub mod tests {
     #[test]
     fn only_a_missing_full_flush_is_made_up_for_by_a_plain_one() {
         let folder = Folder::new();
-        let good = create_new(&folder.file()).unwrap();
+        let good = File::create(folder.file()).unwrap();
         let (end, _other) = std::io::pipe().unwrap();
         let bad = File::from(std::os::fd::OwnedFd::from(end));
         for code in [libc::ENOTTY, libc::ENOTSUP] {
