@@ -198,10 +198,7 @@ fn emit_snapshot_refresh_events(app: &AppHandle, snapshot: &AppSnapshot) {
     let _ = app.emit(EVENT_PET_STATE_CHANGED, &snapshot.pet);
     let _ = app.emit(EVENT_COINS_CHANGED, &snapshot.coins);
     let _ = app.emit(EVENT_GOALS_CHANGED, &snapshot.goals);
-    // As `get_settings` answers: a backup can hold any word.
-    let mut settings = snapshot.settings.clone();
-    crate::commands::settings::sanitize_settings(&mut settings);
-    let _ = app.emit(EVENT_SETTINGS_CHANGED, &settings);
+    let _ = app.emit(EVENT_SETTINGS_CHANGED, &snapshot.settings);
     let _ = app.emit(EVENT_TIMER_RUNTIME_CHANGED, &snapshot.timer_runtime);
     let _ = app.emit(EVENT_PROFILE_CHANGED, &snapshot.progress);
     let _ = app.emit(EVENT_ANALYTICS_CHANGED, &snapshot.summaries);

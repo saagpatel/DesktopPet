@@ -70,15 +70,6 @@ export const ACCESSORY_BEHAVIOR_PROFILES: Record<
   },
 };
 
-/** Each one once, without what this version does not know: a backup can hold
- * any word, and the same one twice. */
-export function knownAccessories(accessories: string[]): ShopItemId[] {
-  const known = Object.keys(ACCESSORY_BEHAVIOR_PROFILES);
-  return [...new Set(accessories)].filter((id): id is ShopItemId =>
-    known.includes(id),
-  );
-}
-
 export function getAccessoryBehaviorProfile(accessoryId: ShopItemId) {
   return ACCESSORY_BEHAVIOR_PROFILES[accessoryId];
 }

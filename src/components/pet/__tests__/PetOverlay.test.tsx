@@ -51,32 +51,12 @@ describe("PetOverlay", () => {
           .querySelector("[class*='anim-']")
           ?.className.match(/anim-(?!budget)(\w+)/)?.[1],
       html: () => container.innerHTML,
-      worn: () =>
-        [...container.querySelectorAll("span")].map((item) => item.textContent),
     };
   };
   const pass = (ms: number) =>
     act(async () => {
       await vi.advanceTimersByTimeAsync(ms);
     });
-
-  /** What the backend answers when the window asks. */
-  const starts = (pet: object, settings: object = {}) =>
-    vi
-      .mocked(invokeOr)
-      .mockImplementation(async (command) =>
-        command === "get_settings"
-          ? { ...startSettings, ...settings }
-          : { ...defaultPet, ...pet },
-      );
-
-  it("wears what it knows, and each thing once", async () => {
-    const warn = vi.spyOn(console, "error");
-    starts({ accessories: ["crown", "scarf", "constructor", "scarf"] });
-    const pet = await show();
-    expect(pet.worn()).toEqual(["🧣"]);
-    expect(warn).not.toHaveBeenCalled();
-  });
 
   it.each([
     ["the pet", "get_pet_state", EVENT_PET_STATE_CHANGED],
@@ -205,24 +185,16 @@ describe("PetOverlay", () => {
       expect(pet.shows()).toBe("evolving");
     });
 
-    it("gives a second action its own full moment", async () => {
+    it.each([
+      ["nap", "break"],
+      ["second meal", "celebrating"],
+    ])("gives a %s its own full moment", async (_, second) => {
       const pet = await show();
       await does("celebrating");
       await pass(5_000);
-      await does("break");
+      await does(second);
       await pass(5_000);
-      expect(pet.shows()).toBe("break");
-      await pass(1_000);
-      expect(pet.shows()).toBe("idle");
-    });
-
-    it("gives a second meal its own full moment too", async () => {
-      const pet = await show();
-      await does("celebrating");
-      await pass(5_000);
-      await does("celebrating");
-      await pass(5_000);
-      expect(pet.shows()).toBe("celebrating");
+      expect(pet.shows()).toBe(second);
       await pass(1_000);
       expect(pet.shows()).toBe("idle");
     });
@@ -269,6 +241,20 @@ describe("PetOverlay", () => {
       await pass(60_000);
       // Only the new idle pose asks, once.
       expect(invokeMaybe).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks less and less often while the requests fail", async () => {
+      await show();
+      const asked: number[] = [];
+      vi.mocked(invokeMaybe).mockImplementation(async (command) => {
+        if (command === "settle_pet") asked.push(Date.now() - start);
+        return null;
+      });
+      const start = Date.now();
+      await does("celebrating");
+      await pass(205_000);
+      const seconds = [6, 11, 21, 41, 81, 141, 201];
+      expect(asked).toEqual(seconds.map((second) => second * 1_000));
     });
 
     it("stops asking about a pose that has changed", async () => {

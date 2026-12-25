@@ -9,7 +9,6 @@ import { invokeMaybe, startDraggingSafe } from "../../lib/tauri";
 import { defaultPet } from "../../hooks/usePet";
 import { useSaved } from "../../hooks/useSaved";
 import { useSettle } from "../../hooks/useSettle";
-import { knownAccessories } from "../../pets/accessoryBehavior";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { getSpeciesPackById } from "../../pets/species";
 import type { PetState, Settings } from "../../store/types";
@@ -88,10 +87,9 @@ export function PetOverlay() {
   useSettle(pet, readPet);
 
   const species = getSpeciesPackById(pet.speciesId);
-  const accessories = knownAccessories(pet.accessories);
   const composedBehavior = composePetBehavior({
     species,
-    accessories,
+    accessories: pet.accessories,
     lastInteraction: pet.lastInteraction,
     animationState: animOverride ?? pet.animationState,
     animationBudget: settings.animationBudget,
@@ -158,7 +156,7 @@ export function PetOverlay() {
           <div className={composedBehavior.accessoryClasses}>
             <PetCharacter
               stage={pet.currentStage}
-              accessories={accessories}
+              accessories={pet.accessories}
               speciesId={pet.speciesId}
               speciesMotionClass={composedBehavior.speciesMotionClass}
             />
