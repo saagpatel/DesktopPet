@@ -6,7 +6,7 @@ This document defines the canonical local, CI, and release verification contract
 
 - Package manager: `npm`
 - Node runtime: `26.x` (`engines` accepts `>=26 <27`; CI reads `.node-version`, which names Node 26)
-- Rust toolchain: `stable` for native work; the manifest declares 1.77.2, but locked dependencies may require newer Rust
+- Rust toolchain: 1.98.1 with `rustfmt` and `clippy`, pinned in `src-tauri/rust-toolchain.toml` and declared in `src-tauri/Cargo.toml`
 - Tauri CLI: repo-pinned in `package.json`
 
 ## Setup and Working Directory
@@ -57,15 +57,19 @@ Run:
 npm run verify:required
 ```
 
-This is the broad required-check entrypoint used by `.codex/verify.commands`. It runs all groups below, writes local build/QA/performance/security artifacts, and queries dependency advisory services. It is not the first focused check for a documentation-only change.
+This is the broad required-check entrypoint used by `.codex/verify.commands`. It runs the two groups below and writes build and performance output. It is not the first focused check for a documentation-only change.
 
-The default command runs the Rust tests and the native build in strict mode, so a missing cargo or an unsupported checkout path fails it; it can still succeed with security warnings. For complete security evidence on a prepared machine, use:
+It runs the Rust tests and the native build in strict mode, so a missing cargo or an unsupported checkout path fails it. It does not run the formatting checks, Clippy, the pack QA harness or any security scan. For those, use:
 
 ```bash
-DESKTOP_PET_STRICT_RUST=1 DESKTOP_PET_STRICT_SECURITY=1 DESKTOP_PET_SKIP_GITLEAKS=0 npm run verify:required
+# Formatting (Prettier and rustfmt), Clippy and the pack QA harness, next to the tests
+make check
+
+# Security evidence: npm audit, cargo audit and the secret scan, each required
+DESKTOP_PET_STRICT_SECURITY=1 DESKTOP_PET_SKIP_GITLEAKS=0 npm run security:scan
 ```
 
-Inspect the result of every lane; a skip or warning is not evidence that that check passed. Strict security needs `cargo-audit` and `gitleaks` and requires advisory-service access. An explicit `DESKTOP_PET_SKIP_GITLEAKS=1` still skips secrets even in strict mode; the command above sets it to `0`; see [security gates](security-gates.md).
+Inspect the result of every step; a skip or warning is not evidence that that check passed. Strict security needs `cargo-audit` and `gitleaks` and requires advisory-service access. An explicit `DESKTOP_PET_SKIP_GITLEAKS=1` still skips secrets even in strict mode; the command above sets it to `0`; see [security gates](security-gates.md).
 
 ## Required Check Breakdown
 
@@ -74,15 +78,15 @@ Inspect the result of every lane; a skip or warning is not evidence that that ch
 1. `verify:required:frontend`
 2. `verify:required:tauri`
 
-Frontend checks:
+Frontend checks, in this order:
 
-- unit and integration tests
-- smoke tests (frontend set)
-- pack QA harness
-- typecheck + build
+- typecheck
+- unit and integration tests, with the frontend smoke tests among them
+- tests of the repository scripts
+- build
 - performance budget
-- performance build-time, bundle, and asset checks
-- security scans (`npm audit`, `cargo audit`, `gitleaks`)
+- bundle size report; it is compared with the baseline only with `DESKTOP_PET_STRICT_PERF=1`
+- size of the app's image files
 
 Tauri checks:
 
@@ -107,19 +111,20 @@ When those native behaviors change, perform the relevant desktop check with `npm
 
 ## CI Parity Policy
 
-- `ci.yml` calls `verify:required:frontend` on Ubuntu and `verify:required:tauri` plus cross-layer smoke on macOS; its native lane sets `DESKTOP_PET_STRICT_RUST=1`.
+- `ci.yml` runs `make check` on macOS and then builds the app bundle. It does not call `verify:required`; `release.yml` calls `verify:required:tauri`.
+- Security scans run in `security.yml`, the secret scan in `git-hygiene.yml`, and the performance reports in `perf-foundation.yml`.
 - Required check names should remain stable to avoid branch-protection drift. No local result proves that a hosted workflow ran; check the exact PR head and repository Actions availability before claiming CI parity.
 
 ## Performance Baseline Policy
 
 - Enforced comparison requires baseline values greater than zero.
 - Placeholder baseline values are invalid and must be replaced with measured values before enforcement.
-- Build-time gate uses a 50% delta threshold when enabled.
+- Build time is measured by `npm run perf:build:gate`, which `verify:required` does not run. The gate uses a 50% delta threshold when enabled.
 - Strict performance regression enforcement is controlled with `DESKTOP_PET_STRICT_PERF=1`.
 - Build-time delta enforcement is additionally controlled with `DESKTOP_PET_ENFORCE_BUILD_DELTA=1` to avoid cross-runner noise by default.
 
 ## Security Scan Policy
 
-- `verify:required:frontend` runs `security:scan`.
+- `security:scan` is a command of its own. Neither `verify:required` nor `make check` runs it.
 - Security scan default mode records warnings when optional tools are missing.
 - Strict mode (`DESKTOP_PET_STRICT_SECURITY=1`) fails on missing tools or detected vulnerabilities.
