@@ -136,8 +136,10 @@ fn sanitize_patch(mut patch: SettingsPatch) -> Result<SettingsPatch, String> {
             0.7
         });
     }
-    if let Some(whitelist) = patch.notification_whitelist.take() {
-        patch.notification_whitelist = Some(normalize_notification_whitelist(whitelist));
+    if let Some(choice) = &patch.toast_choice {
+        if !ALLOWED_NOTIFICATION_EVENTS.contains(&choice.event.as_str()) {
+            return Err("Unknown toast event".to_string());
+        }
     }
     if let Some(enabled_seasonal_packs) = patch.enabled_seasonal_packs.take() {
         patch.enabled_seasonal_packs = Some(normalize_pack_ids(enabled_seasonal_packs));
@@ -201,7 +203,21 @@ pub fn update_settings(
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_notification_whitelist, normalize_pack_ids};
+    use super::{normalize_notification_whitelist, normalize_pack_ids, sanitize_patch};
+    use crate::models::{SettingsPatch, ToastChoice};
+
+    #[test]
+    fn an_unknown_toast_is_refused() {
+        let choice = |event: &str| SettingsPatch {
+            toast_choice: Some(ToastChoice {
+                event: event.to_string(),
+                enabled: true,
+            }),
+            ..SettingsPatch::default()
+        };
+        assert!(sanitize_patch(choice("guardrail_alert")).is_err());
+        assert!(sanitize_patch(choice("timer_idle")).is_ok());
+    }
 
     #[test]
     fn a_retired_alert_leaves_the_saved_list_but_the_rest_stays() {

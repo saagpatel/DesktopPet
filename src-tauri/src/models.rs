@@ -189,6 +189,14 @@ impl Default for Settings {
     }
 }
 
+/// One switch in the list of toasts. The list itself is never sent, because a
+/// window can hold an older one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToastChoice {
+    pub event: String,
+    pub enabled: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsPatch {
@@ -196,7 +204,7 @@ pub struct SettingsPatch {
     pub notifications_enabled: Option<bool>,
     pub toast_notifications_enabled: Option<bool>,
     pub tray_badge_enabled: Option<bool>,
-    pub notification_whitelist: Option<Vec<String>>,
+    pub toast_choice: Option<ToastChoice>,
     pub sounds_enabled: Option<bool>,
     pub sound_volume: Option<f32>,
     pub quiet_mode_enabled: Option<bool>,
@@ -223,8 +231,11 @@ impl SettingsPatch {
         if let Some(tray_badge_enabled) = self.tray_badge_enabled {
             settings.tray_badge_enabled = tray_badge_enabled;
         }
-        if let Some(notification_whitelist) = self.notification_whitelist {
-            settings.notification_whitelist = notification_whitelist;
+        if let Some(ToastChoice { event, enabled }) = self.toast_choice {
+            settings.notification_whitelist.retain(|one| *one != event);
+            if enabled {
+                settings.notification_whitelist.push(event);
+            }
         }
         if let Some(sounds_enabled) = self.sounds_enabled {
             settings.sounds_enabled = sounds_enabled;
@@ -866,6 +877,28 @@ mod tests {
     }
 
     #[test]
+    fn toast_choices_change_only_their_own_event() {
+        let mut settings = Settings::default();
+        for (event, enabled) in [
+            ("timer_idle", true),
+            ("break_start", true),
+            ("break_start", true),
+            ("session_complete", false),
+        ] {
+            // As the window sends it.
+            let choice = serde_json::json!({ "event": event, "enabled": enabled });
+            let patch = serde_json::json!({ "toastChoice": choice });
+            serde_json::from_value::<SettingsPatch>(patch)
+                .unwrap()
+                .apply_to(&mut settings);
+        }
+        assert_eq!(
+            settings.notification_whitelist,
+            ["timer_idle", "break_start"]
+        );
+    }
+
+    #[test]
     fn settings_patch_applies_and_clamps() {
         let mut settings = Settings::default();
         SettingsPatch {
@@ -873,7 +906,10 @@ mod tests {
             notifications_enabled: Some(false),
             toast_notifications_enabled: Some(true),
             tray_badge_enabled: Some(false),
-            notification_whitelist: Some(vec!["session_start".to_string()]),
+            toast_choice: Some(ToastChoice {
+                event: "session_start".to_string(),
+                enabled: true,
+            }),
             sounds_enabled: Some(true),
             sound_volume: Some(2.0),
             quiet_mode_enabled: Some(false),
@@ -891,7 +927,10 @@ mod tests {
         assert!(!settings.notifications_enabled);
         assert!(settings.toast_notifications_enabled);
         assert!(!settings.tray_badge_enabled);
-        assert_eq!(settings.notification_whitelist, vec!["session_start"]);
+        assert_eq!(
+            settings.notification_whitelist,
+            ["session_complete", "session_start"]
+        );
         assert!(settings.sounds_enabled);
         assert!((settings.sound_volume - 1.0).abs() < f32::EPSILON);
         assert!(!settings.quiet_mode_enabled);

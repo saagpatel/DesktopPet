@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { EVENT_SETTINGS_CHANGED } from "../lib/events";
-import { invokeMaybe, invokeOr, listenSafe } from "../lib/tauri";
+import { invokeMaybe } from "../lib/tauri";
 import type { Settings, SettingsPatch } from "../store/types";
+import { useSaved } from "./useSaved";
 
 const defaultSettings: Settings = {
   timerPreset: "standard",
@@ -22,40 +23,19 @@ const defaultSettings: Settings = {
 };
 
 export function useSettings() {
-  const [settings, setSettings] = useState<Settings>(defaultSettings);
-
-  useEffect(() => {
-    invokeOr<Settings>("get_settings", undefined, defaultSettings).then(
-      setSettings,
-    );
-
-    let cancelled = false;
-    let unlisten = () => {};
-    listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
-      setSettings(event.payload);
-    }).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, []);
+  const [settings, refresh] = useSaved(
+    "get_settings",
+    EVENT_SETTINGS_CHANGED,
+    defaultSettings,
+  );
 
   const updateSettings = useCallback(
     async (patch: SettingsPatch) => {
-      const updated = await invokeMaybe<Settings>("update_settings", { patch });
-      if (!updated) return settings;
-      setSettings(updated);
-      return updated;
+      const saved = await invokeMaybe<Settings>("update_settings", { patch });
+      if (saved) await refresh();
     },
-    [settings],
+    [refresh],
   );
 
-  return { settings, updateSettings };
+  return { settings, refresh, updateSettings };
 }

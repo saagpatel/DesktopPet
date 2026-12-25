@@ -78,7 +78,7 @@ export interface SettingsPatch {
   notificationsEnabled?: boolean;
   toastNotificationsEnabled?: boolean;
   trayBadgeEnabled?: boolean;
-  notificationWhitelist?: string[];
+  toastChoice?: { event: string; enabled: boolean };
   soundsEnabled?: boolean;
   soundVolume?: number;
   quietModeEnabled?: boolean;
