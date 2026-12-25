@@ -41,7 +41,7 @@ function createProps(
     onSetNotificationsEnabled: vi.fn(),
     onSetToastNotificationsEnabled: vi.fn(),
     onSetTrayBadgeEnabled: vi.fn(),
-    onSetNotificationWhitelist: vi.fn(),
+    onSetToastEvent: vi.fn(),
     onSetSoundsEnabled: vi.fn(),
     onSetSoundVolume: vi.fn(),
     onSetQuietModeEnabled: vi.fn(),
@@ -273,17 +273,23 @@ describe("SettingsPanel toasts", () => {
             toastNotificationsEnabled: true,
             notificationWhitelist: events,
           },
-          onSetNotificationWhitelist: (next) => {
-            saved.push(next);
-            setEvents(next);
+          onSetToastEvent: (event, enabled) => {
+            saved.push([event, enabled]);
+            void answered.then(() =>
+              setEvents((now) =>
+                now.filter((one) => one !== event).concat(enabled ? event : []),
+              ),
+            );
           },
         })}
       />
     );
   }
-  let saved: string[][] = [];
+  let saved: [string, boolean][] = [];
+  let answered = Promise.resolve();
   beforeEach(() => {
     saved = [];
+    answered = Promise.resolve();
   });
   const box = (name: string) => screen.getByRole("checkbox", { name });
 
@@ -296,9 +302,29 @@ describe("SettingsPanel toasts", () => {
     await user.click(box("The timer stops"));
     await user.click(box("A break starts"));
 
-    expect(saved).toEqual([[], ["timer_idle"], ["break_start", "timer_idle"]]);
+    expect(saved).toEqual([
+      ["session_complete", false],
+      ["timer_idle", true],
+      ["break_start", true],
+    ]);
     expect(box("A session is complete")).not.toBeChecked();
     expect(box("A break starts")).toBeChecked();
+  });
+
+  it("keeps both of two quick choices", async () => {
+    const user = userEvent.setup();
+    let answer = () => {};
+    answered = new Promise((resolve) => (answer = resolve));
+    render(<Live whitelist={["session_complete"]} />);
+
+    await user.click(box("The timer stops"));
+    await user.click(box("A break starts"));
+    expect(box("The timer stops")).not.toBeChecked();
+    answer();
+
+    await waitFor(() => expect(box("The timer stops")).toBeChecked());
+    expect(box("A break starts")).toBeChecked();
+    expect(box("A session is complete")).toBeChecked();
   });
 
   it("offers every event once, by name, in one group", () => {
