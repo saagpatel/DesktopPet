@@ -9,7 +9,6 @@
     "core:event:allow-listen",
     "core:window:allow-set-position",
     "core:window:allow-show",
-    "clipboard-manager:allow-write-text",
-    "store:default"
+    "clipboard-manager:allow-write-text"
   ]
 }

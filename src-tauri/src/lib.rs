@@ -1,8 +1,10 @@
 mod achievements;
 mod commands;
+mod copies;
 mod events;
 mod models;
 mod progression;
+mod start_alert;
 mod storage;
 
 use crate::events::{
@@ -21,7 +23,7 @@ pub struct StoreLock(pub Mutex<()>);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(StoreLock(Mutex::new(())))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -70,8 +72,6 @@ pub fn run() {
             commands::tray::set_tray_badge,
         ])
         .setup(|app| {
-            storage::ensure_schema_version(app.handle()).map_err(std::io::Error::other)?;
-
             // Build system tray
             let show_pet = MenuItem::with_id(app, "show_pet", "Show Pet", true, None::<&str>)?;
             let show_panel =
@@ -174,6 +174,23 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    // Before `run`, which makes the windows. The store plugin takes data that it
+    // cannot read for no data, so it gets what was read and checked here.
+    let ready = app
+        .path()
+        .app_data_dir()
+        .map_err(std::io::Error::other)
+        .and_then(|folder| copies::read(&folder.join("store.json")))
+        .and_then(|entries| {
+            storage::open_store(app.handle(), "store.json", entries)
+                .and_then(|store| storage::ensure_schema_version(&store))
+                .map_err(std::io::Error::other)
+        });
+    if let Err(error) = ready {
+        start_alert::stop(&error);
+    }
+    app.run(|_, _| {});
 }

@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The app no longer replaces saved data that it is not allowed to read. It does not start then. On a Mac, an alert says why.
+
 ### Fixed
 
+- Damaged data is kept as `store.damaged-…json` before the app starts fresh. Before, it was replaced by default values and lost.
 - Two quick clicks on two different toasts both count. Before, the second could undo the first.
 
 ## [1.0.0] - 2026-03-22
