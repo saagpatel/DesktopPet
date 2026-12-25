@@ -73,7 +73,7 @@ pub fn start_pomodoro(
         .get("pet")
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
-    pet.animation_state = "working".to_string();
+    pet.strike("working");
     store.set("pet", json!(pet));
     let _ = app.emit(EVENT_PET_STATE_CHANGED, &pet);
 
@@ -129,13 +129,13 @@ pub async fn complete_pomodoro(
     pet.energy = pet.energy.saturating_sub(3);
     pet.hunger = pet.hunger.saturating_add(4).min(100);
     pet.affection = pet.affection.saturating_add(2).min(100);
-    pet.animation_state = "celebrating".to_string();
+    pet.strike("celebrating");
 
     let new_stage = stage_for_total_pomodoros(pet.total_pomodoros, &pet.evolution_thresholds);
 
     if new_stage > pet.current_stage {
         pet.current_stage = new_stage;
-        pet.animation_state = "evolving".to_string();
+        pet.strike("evolving");
     }
 
     let progress: UserProgress = store

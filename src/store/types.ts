@@ -3,6 +3,8 @@ import type { AnimationState, ShopItemId, TimerPreset } from "../lib/constants";
 export interface PetState {
   currentStage: number;
   animationState: AnimationState;
+  /** New with every pose, also when a second meal looks like the first. */
+  poseId: string;
   accessories: ShopItemId[];
   ownedAccessories?: ShopItemId[];
   totalPomodoros: number;

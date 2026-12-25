@@ -102,6 +102,7 @@ pub fn save_timer_runtime(
     runtime: TimerRuntimeState,
 ) -> Result<TimerRuntimeState, String> {
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
+    let before = get_timer_runtime(app.clone())?.phase;
     let settings = load_settings(&app)?;
     let store = app.store("store.json").map_err(|e| e.to_string())?;
     let runtime = sanitize_runtime(
@@ -117,6 +118,9 @@ pub fn save_timer_runtime(
     };
     store.set("timer_runtime", json!(runtime));
     let _ = app.emit(EVENT_TIMER_RUNTIME_CHANGED, &runtime);
+    if runtime.phase != before {
+        crate::commands::pet::follow_timer(&app, &runtime.phase)?;
+    }
     Ok(runtime)
 }
 
@@ -126,12 +130,16 @@ pub fn clear_timer_runtime(
     store_lock: tauri::State<'_, crate::StoreLock>,
 ) -> Result<TimerRuntimeState, String> {
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
+    let before = get_timer_runtime(app.clone())?.phase;
     let settings = load_settings(&app)?;
     let store = app.store("store.json").map_err(|e| e.to_string())?;
     let runtime = default_runtime_for_preset(&settings.timer_preset);
 
     store.set("timer_runtime", json!(runtime));
     let _ = app.emit(EVENT_TIMER_RUNTIME_CHANGED, &runtime);
+    if runtime.phase != before {
+        crate::commands::pet::follow_timer(&app, &runtime.phase)?;
+    }
     Ok(runtime)
 }
 

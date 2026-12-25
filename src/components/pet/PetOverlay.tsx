@@ -11,6 +11,8 @@ import {
   listenSafe,
   startDraggingSafe,
 } from "../../lib/tauri";
+import { useSettle } from "../../hooks/useSettle";
+import { knownAccessories } from "../../pets/accessoryBehavior";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { getSpeciesPackById } from "../../pets/species";
 import type { PetState, Settings } from "../../store/types";
@@ -20,6 +22,7 @@ export function PetOverlay() {
   const [pet, setPet] = useState<PetState>({
     currentStage: 0,
     animationState: "idle",
+    poseId: "",
     accessories: [],
     totalPomodoros: 0,
     speciesId: "penguin",
@@ -53,9 +56,11 @@ export function PetOverlay() {
   const lastInteractionAtRef = useRef(0);
 
   useEffect(() => {
+    let changed = false;
     invokeOr<PetState>("get_pet_state", undefined, {
       currentStage: 0,
       animationState: "idle",
+      poseId: "",
       accessories: [],
       totalPomodoros: 0,
       speciesId: "penguin",
@@ -71,11 +76,15 @@ export function PetOverlay() {
       scene: "meadow",
       lastInteraction: null,
       lastCareUpdateAt: new Date().toISOString(),
-    }).then(setPet);
+    }).then((loaded) => {
+      // A change that came in meanwhile is newer than this answer.
+      if (!changed) setPet(loaded);
+    });
 
     let cancelled = false;
     let unlisten = () => {};
     listenSafe<PetState>(EVENT_PET_STATE_CHANGED, (event) => {
+      changed = true;
       setPet(event.payload);
     }).then((fn) => {
       if (cancelled) {
@@ -179,10 +188,13 @@ export function PetOverlay() {
     };
   }, []);
 
+  useSettle(pet);
+
   const species = getSpeciesPackById(pet.speciesId);
+  const accessories = knownAccessories(pet.accessories);
   const composedBehavior = composePetBehavior({
     species,
-    accessories: pet.accessories,
+    accessories,
     lastInteraction: pet.lastInteraction,
     animationState: animOverride ?? pet.animationState,
     animationBudget: settings.animationBudget,
@@ -247,7 +259,7 @@ export function PetOverlay() {
           <div className={composedBehavior.accessoryClasses}>
             <PetCharacter
               stage={pet.currentStage}
-              accessories={pet.accessories}
+              accessories={accessories}
               speciesId={pet.speciesId}
               speciesMotionClass={composedBehavior.speciesMotionClass}
             />

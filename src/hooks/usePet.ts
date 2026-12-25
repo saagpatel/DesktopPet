@@ -8,6 +8,7 @@ import type { PetState } from "../store/types";
 const defaultPet: PetState = {
   currentStage: 0,
   animationState: "idle",
+  poseId: "",
   accessories: [],
   totalPomodoros: 0,
   speciesId: "penguin",

@@ -31,7 +31,7 @@ pub fn run() {
             commands::achievements::check_achievement_progress,
             commands::achievements::check_time_achievement,
             commands::pet::get_pet_state,
-            commands::pet::set_pet_animation,
+            commands::pet::settle_pet,
             commands::pet::pet_interact,
             commands::pet::set_pet_customization,
             commands::pet::set_pet_species,
