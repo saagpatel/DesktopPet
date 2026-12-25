@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 import { EVENT_SETTINGS_CHANGED } from "../lib/events";
-import { invokeMaybe, invokeOr, listenSafe } from "../lib/tauri";
+import { invokeMaybe } from "../lib/tauri";
 import type { Settings, SettingsPatch } from "../store/types";
+import { useSaved } from "./useSaved";
 
 const defaultSettings: Settings = {
   timerPreset: "standard",
@@ -22,50 +23,11 @@ const defaultSettings: Settings = {
 };
 
 export function useSettings() {
-  const [settings, setSettings] = useState<Settings>(defaultSettings);
-
-  // What is shown comes only from reads of the saved settings, and a read never
-  // replaces one that began after it. Events and answers can be late or missing, so
-  // they only say when to read again.
-  const begunReads = useRef(0);
-  const shownRead = useRef(0);
-
-  const refresh = useCallback(async () => {
-    const read = async () => {
-      const mine = ++begunReads.current;
-      const saved = await invokeOr<Settings | null>(
-        "get_settings",
-        undefined,
-        null,
-      );
-      if (saved && mine > shownRead.current) {
-        shownRead.current = mine;
-        setSettings(saved);
-      }
-      return saved !== null;
-    };
-    if (!(await read())) await read();
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten = () => {};
-    void refresh();
-    void listenSafe(EVENT_SETTINGS_CHANGED, () => void refresh()).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-      // What changed before the panel listened.
-      void refresh();
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, [refresh]);
+  const [settings, refresh] = useSaved(
+    "get_settings",
+    EVENT_SETTINGS_CHANGED,
+    defaultSettings,
+  );
 
   const updateSettings = useCallback(
     async (patch: SettingsPatch) => {
@@ -75,5 +37,5 @@ export function useSettings() {
     [refresh],
   );
 
-  return { settings, updateSettings };
+  return { settings, refresh, updateSettings };
 }

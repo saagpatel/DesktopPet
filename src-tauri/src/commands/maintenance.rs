@@ -411,7 +411,7 @@ mod tests {
         "/focusGuardrailEvents/0",
     ];
 
-    fn without_dropped(mut value: serde_json::Value) -> serde_json::Value {
+    fn as_written_today(mut value: serde_json::Value) -> serde_json::Value {
         for pointer in DROPPED {
             let (parent, key) = pointer.rsplit_once('/').unwrap();
             let gone = match value.pointer_mut(parent) {
@@ -420,6 +420,17 @@ mod tests {
                 _ => None,
             };
             assert!(gone.is_some(), "the fixture has no {pointer}");
+        }
+        // What is newer than the old backup, and the value it starts with.
+        for (part, key, start) in [
+            ("pet", "poseId", serde_json::json!("")),
+            ("pet", "poseIsNew", serde_json::json!(false)),
+        ] {
+            let before = value[part]
+                .as_object_mut()
+                .unwrap()
+                .insert(key.to_string(), start);
+            assert!(before.is_none(), "the fixture already has {key}");
         }
         value
     }
@@ -434,7 +445,7 @@ mod tests {
 
         let old = serde_json::from_str(OLD_BACKUP).unwrap();
         let written = serde_json::to_value(sanitize_snapshot(snapshot)).unwrap();
-        assert_eq!(written, without_dropped(old));
+        assert_eq!(written, as_written_today(old));
     }
 
     #[test]

@@ -5,44 +5,35 @@ import {
   EVENT_SETTINGS_CHANGED,
 } from "../../lib/events";
 import { repairPetWindowPosition } from "../../lib/petWindow";
-import {
-  invokeMaybe,
-  invokeOr,
-  listenSafe,
-  startDraggingSafe,
-} from "../../lib/tauri";
+import { invokeMaybe, startDraggingSafe } from "../../lib/tauri";
+import { defaultPet } from "../../hooks/usePet";
+import { useSaved } from "../../hooks/useSaved";
+import { useSettle } from "../../hooks/useSettle";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { getSpeciesPackById } from "../../pets/species";
 import type { PetState, Settings } from "../../store/types";
 import { PetCharacter } from "./PetCharacter";
 
+const startSettings: Pick<
+  Settings,
+  "animationBudget" | "focusModeEnabled" | "quietModeEnabled"
+> = {
+  animationBudget: "medium",
+  focusModeEnabled: false,
+  quietModeEnabled: true,
+};
+
 export function PetOverlay() {
-  const [pet, setPet] = useState<PetState>({
-    currentStage: 0,
-    animationState: "idle",
-    accessories: [],
-    totalPomodoros: 0,
-    speciesId: "penguin",
-    evolutionThresholds: [0, 5, 15],
-    mood: "content",
-    energy: 80,
-    hunger: 20,
-    cleanliness: 80,
-    affection: 50,
-    personality: "balanced",
-    evolutionPath: "undetermined",
-    skin: "classic",
-    scene: "meadow",
-    lastInteraction: null,
-    lastCareUpdateAt: new Date().toISOString(),
-  });
-  const [settings, setSettings] = useState<
-    Pick<Settings, "animationBudget" | "focusModeEnabled" | "quietModeEnabled">
-  >({
-    animationBudget: "medium",
-    focusModeEnabled: false,
-    quietModeEnabled: true,
-  });
+  const [pet, readPet] = useSaved(
+    "get_pet_state",
+    EVENT_PET_STATE_CHANGED,
+    defaultPet,
+  );
+  const [settings] = useSaved(
+    "get_settings",
+    EVENT_SETTINGS_CHANGED,
+    startSettings,
+  );
   const [animOverride, setAnimOverride] = useState<
     PetState["animationState"] | null
   >(null);
@@ -51,92 +42,6 @@ export function PetOverlay() {
     null,
   );
   const lastInteractionAtRef = useRef(0);
-
-  useEffect(() => {
-    invokeOr<PetState>("get_pet_state", undefined, {
-      currentStage: 0,
-      animationState: "idle",
-      accessories: [],
-      totalPomodoros: 0,
-      speciesId: "penguin",
-      evolutionThresholds: [0, 5, 15],
-      mood: "content",
-      energy: 80,
-      hunger: 20,
-      cleanliness: 80,
-      affection: 50,
-      personality: "balanced",
-      evolutionPath: "undetermined",
-      skin: "classic",
-      scene: "meadow",
-      lastInteraction: null,
-      lastCareUpdateAt: new Date().toISOString(),
-    }).then(setPet);
-
-    let cancelled = false;
-    let unlisten = () => {};
-    listenSafe<PetState>(EVENT_PET_STATE_CHANGED, (event) => {
-      setPet(event.payload);
-    }).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, []);
-
-  useEffect(() => {
-    invokeOr<Settings>("get_settings", undefined, {
-      timerPreset: "standard",
-      notificationsEnabled: true,
-      toastNotificationsEnabled: false,
-      trayBadgeEnabled: true,
-      notificationWhitelist: ["session_complete"],
-      soundsEnabled: false,
-      soundVolume: 0.7,
-      quietModeEnabled: true,
-      focusModeEnabled: false,
-      animationBudget: "medium",
-      enabledSeasonalPacks: [],
-      validatedSpeciesPacks: ["penguin"],
-      uiTheme: "sunrise",
-      petSkin: "classic",
-      petScene: "meadow",
-    }).then((loaded) =>
-      setSettings({
-        animationBudget: loaded.animationBudget,
-        focusModeEnabled: loaded.focusModeEnabled,
-        quietModeEnabled: loaded.quietModeEnabled,
-      }),
-    );
-
-    let cancelled = false;
-    let unlisten = () => {};
-    listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
-      setSettings({
-        animationBudget: event.payload.animationBudget,
-        focusModeEnabled: event.payload.focusModeEnabled,
-        quietModeEnabled: event.payload.quietModeEnabled,
-      });
-    }).then((fn) => {
-      if (cancelled) {
-        fn();
-        return;
-      }
-      unlisten = fn;
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten();
-    };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -179,6 +84,8 @@ export function PetOverlay() {
     };
   }, []);
 
+  useSettle(pet, readPet);
+
   const species = getSpeciesPackById(pet.speciesId);
   const composedBehavior = composePetBehavior({
     species,
@@ -204,8 +111,10 @@ export function PetOverlay() {
       return;
     }
     lastInteractionAtRef.current = now;
-    void invokeMaybe<PetState>("pet_interact", { action: "pet" });
-  }, [composedBehavior.interactionCooldownMs]);
+    void invokeMaybe<PetState>("pet_interact", { action: "pet" }).then(
+      (saved) => saved && readPet(),
+    );
+  }, [readPet, composedBehavior.interactionCooldownMs]);
 
   const handleDrag = useCallback(() => {
     startDraggingSafe();
