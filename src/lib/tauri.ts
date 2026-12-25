@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type EventCallback } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Achievement, AchievementStats } from "../store/types";
 
 const noop = () => {};
@@ -58,16 +57,6 @@ export async function listenSafe<T>(
   } catch (error) {
     warn(tag, error);
     return noop;
-  }
-}
-
-export function startDraggingSafe() {
-  try {
-    getCurrentWindow()
-      .startDragging()
-      .catch((error) => warn("startDragging", error));
-  } catch (error) {
-    warn("startDragging", error);
   }
 }
 

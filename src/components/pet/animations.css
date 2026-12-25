@@ -384,6 +384,43 @@
   animation-iteration-count: infinite;
 }
 
+/* A lifted pet hangs from the hand by its head. useSwing sets the variables
+   while it moves and takes them away when it comes to rest. */
+.pet-swing[data-swinging] {
+  transform-origin: 50% 24%;
+  transform: rotate(var(--swing-angle));
+}
+
+.pet-swing[data-swinging] .pet-swing-body {
+  transform-origin: 50% var(--swing-from);
+  transform: scale(var(--swing-wide), var(--swing-tall));
+}
+
+.pet-swing[data-swinging] [data-part] {
+  transform-box: view-box;
+}
+
+.pet-swing[data-swinging] [data-part="feet"] {
+  transform-origin: 100px 160px;
+  transform: rotate(var(--swing-feet));
+}
+
+.pet-swing[data-swinging] [data-part="wing-left"] {
+  transform-origin: 60px 92px;
+  transform: rotate(calc(var(--swing-flap) * -38deg));
+}
+
+.pet-swing[data-swinging] [data-part="wing-right"] {
+  transform-origin: 140px 92px;
+  transform: rotate(calc(var(--swing-flap) * 38deg));
+}
+
+/* One movement at a time: idle loops pause while it swings. */
+.pet-mover:has([data-swinging]),
+.pet-mover:has([data-swinging]) * {
+  animation: none !important;
+}
+
 /* The still pose covers this too. Here it also catches the moment before the
    page has read the setting, and anything animated that is added later. */
 @media (prefers-reduced-motion: reduce) {

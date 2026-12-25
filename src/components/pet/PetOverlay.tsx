@@ -5,13 +5,10 @@ import {
   EVENT_SETTINGS_CHANGED,
 } from "../../lib/events";
 import { repairPetWindowPosition } from "../../lib/petWindow";
-import {
-  invokeMaybe,
-  invokeOr,
-  listenSafe,
-  startDraggingSafe,
-} from "../../lib/tauri";
+import { invokeMaybe, invokeOr, listenSafe } from "../../lib/tauri";
 import { useCalm } from "../../hooks/useCalm";
+import { useCarry } from "../../hooks/useCarry";
+import { useSwing } from "../../hooks/useSwing";
 import { composePetBehavior } from "../../pets/behaviorComposer";
 import { calmMood, type CalmMood } from "../../pets/calmPoses";
 import { getSpeciesPackById } from "../../pets/species";
@@ -224,9 +221,19 @@ export function PetOverlay() {
     void invokeMaybe<PetState>("pet_interact", { action: "pet" });
   }, [composedBehavior.interactionCooldownMs]);
 
-  const handleDrag = useCallback(() => {
-    startDraggingSafe();
-  }, []);
+  // Lifting always works; the swing is for moods that allow movement.
+  const swing = useSwing(!calm && !settings.focusModeEnabled);
+  const carry = useCarry({
+    onLift: ({ x, y }) => swing.grab(x, y),
+    onMove: ({ x, y }) => swing.carry(x, y),
+    onDrop: (wasLifted) => {
+      if (wasLifted) {
+        swing.release();
+      } else {
+        handleClick();
+      }
+    },
+  });
 
   useEffect(
     () => () => {
@@ -253,12 +260,11 @@ export function PetOverlay() {
 
   return (
     <div
-      className="w-full h-full flex items-center justify-center cursor-grab active:cursor-grabbing"
-      onClick={handleClick}
-      onMouseDown={handleDrag}
+      className="w-full h-full flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none"
+      {...carry}
     >
       <div
-        className={`${calm ? "" : `${animClass} ${budgetClass} ${composedBehavior.speciesIntensityClass}`} ${skinClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
+        className={`pet-mover ${calm ? "" : `${animClass} ${budgetClass} ${composedBehavior.speciesIntensityClass}`} ${skinClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
       >
         <div className={calm ? "" : composedBehavior.postureClass}>
           <div className={calm ? "" : composedBehavior.accessoryClasses}>
@@ -268,6 +274,7 @@ export function PetOverlay() {
               speciesId={pet.speciesId}
               speciesMotionClass={composedBehavior.speciesMotionClass}
               calmMood={calm ? mood : undefined}
+              swingRef={swing.ref}
             />
           </div>
         </div>

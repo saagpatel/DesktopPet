@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { Swing } from "../pets/swing";
+
+/** On-screen height of a pet, which is the length unit of the swing. */
+const PET_PIXELS = 210;
+
+export interface SwingHandle {
+  /** Goes on the element that hangs from the hand. */
+  ref: (element: HTMLElement | null) => void;
+  grab: (x: number, y: number) => void;
+  /** Where the hand is now, in screen points. */
+  carry: (x: number, y: number) => void;
+  release: () => void;
+}
+
+/**
+ * Moves an element like a weight on a string. The pose goes straight into CSS
+ * variables, and frames are asked for only while something is still moving.
+ */
+export function useSwing(enabled: boolean): SwingHandle {
+  const swing = useRef(new Swing());
+  const element = useRef<HTMLElement | null>(null);
+  const frame = useRef(0);
+  const last = useRef(0);
+  const hand = useRef({ x: 0, y: 0 });
+  const seen = useRef({ x: 0, y: 0 });
+
+  const show = useCallback(() => {
+    const target = element.current;
+    if (!target) return;
+    const { angle, feet, stretch, flap } = swing.current.pose;
+    const moving = swing.current.awake;
+    target.toggleAttribute("data-swinging", moving);
+    const values: Record<string, string> = {
+      "--swing-angle": `${-angle}rad`,
+      "--swing-feet": `${-feet}rad`,
+      "--swing-flap": `${flap}`,
+      "--swing-tall": `${1 + stretch}`,
+      "--swing-wide": `${1 - stretch * 0.7}`,
+      // It hangs from the head, but lands on its feet.
+      "--swing-from": stretch < 0 ? "91%" : "24%",
+    };
+    for (const [name, value] of Object.entries(values)) {
+      if (moving) target.style.setProperty(name, value);
+      else target.style.removeProperty(name);
+    }
+  }, []);
+
+  const tick = useCallback(
+    (now: number) => {
+      const seconds = Math.max((now - last.current) / 1000, 1 / 1000);
+      last.current = now;
+      swing.current.carry(
+        (hand.current.x - seen.current.x) / PET_PIXELS / seconds,
+        (hand.current.y - seen.current.y) / PET_PIXELS / seconds,
+      );
+      seen.current = { ...hand.current };
+      swing.current.advance(seconds);
+      show();
+      frame.current = swing.current.awake ? requestAnimationFrame(tick) : 0;
+    },
+    [show],
+  );
+
+  const wake = useCallback(() => {
+    if (frame.current) return;
+    last.current = performance.now();
+    frame.current = requestAnimationFrame(tick);
+  }, [tick]);
+
+  const stop = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    swing.current = new Swing();
+    show();
+  }, [show]);
+
+  useEffect(() => {
+    if (!enabled) stop();
+  }, [enabled, stop]);
+  useEffect(() => stop, [stop]);
+
+  return useMemo(
+    () => ({
+      ref: (next) => {
+        element.current = next;
+      },
+      grab: (x, y) => {
+        if (!enabled) return;
+        hand.current = { x, y };
+        seen.current = { x, y };
+        swing.current.grab();
+        wake();
+      },
+      carry: (x, y) => {
+        hand.current = { x, y };
+      },
+      release: () => {
+        if (!enabled) return;
+        swing.current.release();
+        wake();
+      },
+    }),
+    [enabled, wake],
+  );
+}
