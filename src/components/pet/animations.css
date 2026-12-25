@@ -420,14 +420,3 @@
 .pet-mover:has([data-swinging]) * {
   animation: none !important;
 }
-
-/* The still pose covers this too. Here it also catches the moment before the
-   page has read the setting, and anything animated that is added later. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}

@@ -15,6 +15,8 @@ import { getSpeciesPackById } from "../../pets/species";
 import type { PetState, Settings } from "../../store/types";
 import { PetCharacter } from "./PetCharacter";
 
+const CALM_PAT_MS = 1200;
+
 export function PetOverlay() {
   const [pet, setPet] = useState<PetState>({
     currentStage: 0,
@@ -209,7 +211,11 @@ export function PetOverlay() {
     if (clickTimeoutRef.current) {
       clearTimeout(clickTimeoutRef.current);
     }
-    clickTimeoutRef.current = setTimeout(() => setAnimOverride(null), 400);
+    // Moving, it wiggles. Still, only its eyes answer, so it gets longer to be seen.
+    clickTimeoutRef.current = setTimeout(
+      () => setAnimOverride(null),
+      calm ? CALM_PAT_MS : 400,
+    );
     const now = Date.now();
     if (
       now - lastInteractionAtRef.current <
@@ -219,7 +225,7 @@ export function PetOverlay() {
     }
     lastInteractionAtRef.current = now;
     void invokeMaybe<PetState>("pet_interact", { action: "pet" });
-  }, [composedBehavior.interactionCooldownMs]);
+  }, [calm, composedBehavior.interactionCooldownMs]);
 
   // Lifting always works; the swing is for moods that allow movement.
   const swing = useSwing(!calm && !settings.focusModeEnabled);
@@ -275,6 +281,7 @@ export function PetOverlay() {
               speciesMotionClass={composedBehavior.speciesMotionClass}
               calmMood={calm ? mood : undefined}
               swingRef={swing.ref}
+              patted={animOverride === "clicked"}
             />
           </div>
         </div>

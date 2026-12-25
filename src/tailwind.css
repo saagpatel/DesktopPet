@@ -1,1 +1,12 @@
 @import "tailwindcss";
+
+/* Both windows load this file. The pet's still pose covers most of it already;
+   this also stops the panel, and anything animated that is added later. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

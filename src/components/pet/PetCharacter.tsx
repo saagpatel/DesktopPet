@@ -13,6 +13,8 @@ interface Props {
   calmMood?: CalmMood;
   /** Receives the element that hangs from the hand when the pet is lifted. */
   swingRef?: (element: HTMLElement | null) => void;
+  /** A still pet answers a pat with its eyes only. */
+  patted?: boolean;
 }
 
 const ACCESSORY_GLYPHS: Record<ShopItemId, string> = {
@@ -50,6 +52,7 @@ export function PetCharacter({
   speciesMotionClass,
   calmMood,
   swingRef,
+  patted,
 }: Props) {
   const species = getSpeciesPackById(speciesId);
   const stageIndex = Math.max(0, Math.min(2, stage));
@@ -92,6 +95,7 @@ export function PetCharacter({
       {calmMood ? (
         <CalmPose
           mood={calmMood}
+          patted={patted}
           eyes={species.stageEyes?.[stageIndex]}
           anchors={species.accessoryAnchors}
         >

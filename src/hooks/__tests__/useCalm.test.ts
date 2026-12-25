@@ -68,6 +68,22 @@ describe("useCalm", () => {
     expect(invokeMaybe).toHaveBeenCalledTimes(2);
   });
 
+  it("does not ask about the battery while something else keeps it still", async () => {
+    const { result, rerender } = renderHook(({ on }) => useCalm(on), {
+      initialProps: { on: true },
+    });
+    await settle(180_000);
+    expect(invokeMaybe).not.toHaveBeenCalled();
+    rerender({ on: false });
+    await settle(0);
+    expect(invokeMaybe).toHaveBeenCalledTimes(1);
+    reduced = true;
+    act(() => tell());
+    await settle(180_000);
+    expect(invokeMaybe).toHaveBeenCalledTimes(1);
+    expect(result.current).toBe(true);
+  });
+
   it("keeps moving when the power state cannot be read", async () => {
     vi.mocked(invokeMaybe).mockResolvedValue(null);
     const { result } = renderHook(() => useCalm(false));
