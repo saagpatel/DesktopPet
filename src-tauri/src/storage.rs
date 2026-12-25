@@ -22,7 +22,8 @@ fn fits<T: DeserializeOwned>(value: &Value) -> bool {
     T::deserialize(value).is_ok()
 }
 
-/// The entries that have a type of their own.
+/// The entries a person would miss. What the app only notes for the choice of the next
+/// quest is not here: it starts over when it cannot be read.
 pub const ENTRIES: &[(&str, Fits)] = &[
     ("pet", fits::<PetState>),
     ("coins", fits::<CoinBalance>),
@@ -37,10 +38,6 @@ pub const ENTRIES: &[(&str, Fits)] = &[
     ("pet_events", fits::<Vec<PetEvent>>),
     ("pet_active_quest", fits::<Option<PetQuest>>),
     ("achievement_state", fits::<AchievementState>),
-    ("pet_recent_focus_progress", fits::<u32>),
-    ("pet_recent_care_progress", fits::<u32>),
-    ("pet_last_quest_kind", fits::<Option<String>>),
-    ("pet_last_quest_roll_at", fits::<Option<String>>),
     ("break_events", fits::<Vec<String>>),
 ];
 

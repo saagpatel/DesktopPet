@@ -337,8 +337,8 @@ fn select_quest_template_for_pet(
 
 fn load_recent_quest_progress(app: &AppHandle) -> Result<(u32, u32), String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let focus: u32 = store.read(QUEST_RECENT_FOCUS_KEY)?.unwrap_or(0);
-    let care: u32 = store.read(QUEST_RECENT_CARE_KEY)?.unwrap_or(0);
+    let focus: u32 = store.read_if_it_fits(QUEST_RECENT_FOCUS_KEY).unwrap_or(0);
+    let care: u32 = store.read_if_it_fits(QUEST_RECENT_CARE_KEY).unwrap_or(0);
     Ok((focus.min(12), care.min(12)))
 }
 
@@ -387,7 +387,7 @@ fn apply_quest_progress(
 
 fn load_last_quest_kind(app: &AppHandle) -> Result<Option<String>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    Ok(store.read(QUEST_LAST_KIND_KEY)?.flatten())
+    Ok(store.read_if_it_fits(QUEST_LAST_KIND_KEY))
 }
 
 fn save_last_quest_kind(app: &AppHandle, quest_kind: &str) -> Result<(), String> {
@@ -400,7 +400,7 @@ fn load_last_quest_roll_at(
     app: &AppHandle,
 ) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
     let store = app.store("store.json").map_err(|e| e.to_string())?;
-    let raw: Option<String> = store.read(QUEST_LAST_ROLL_KEY)?.flatten();
+    let raw: Option<String> = store.read_if_it_fits(QUEST_LAST_ROLL_KEY);
     Ok(raw.and_then(|timestamp| {
         chrono::DateTime::parse_from_rfc3339(&timestamp)
             .ok()

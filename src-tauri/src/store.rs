@@ -78,6 +78,12 @@ impl Store {
             .transpose()
     }
 
+    /// For what nobody would miss: a value that does not fit counts as none, and the
+    /// next one takes its place.
+    pub fn read_if_it_fits<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        self.read(key).ok().flatten()
+    }
+
     pub fn has(&self, key: &str) -> bool {
         self.0.data().entries.contains_key(key)
     }

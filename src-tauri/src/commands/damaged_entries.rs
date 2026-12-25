@@ -1,6 +1,6 @@
 //! The real commands on saved data in which one entry cannot be read.
 
-use std::sync::Mutex;
+use std::{collections::BTreeSet, sync::Mutex};
 
 use serde_json::{json, Value};
 use tauri::{async_runtime::block_on, test::MockRuntime, App, Manager, State};
@@ -41,10 +41,40 @@ fn timer_at_work() -> TimerRuntimeState {
     }
 }
 
+/// These do not touch the saved data.
+const WITHOUT_STORE: &[&str] = &[
+    "power::is_on_battery",
+    "shop::get_shop_items",
+    "tray::set_tray_badge",
+];
+
+/// These replace damaged entries on purpose, and have tests of their own below.
+const REPAIRS: &[&str] = &[
+    "maintenance::import_app_snapshot",
+    "maintenance::reset_app_state",
+    "timer_runtime::clear_timer_runtime",
+];
+
+/// All commands the windows can call, as `lib.rs` lists them.
+fn registered() -> BTreeSet<&'static str> {
+    let (_, list) = include_str!("../lib.rs")
+        .split_once("generate_handler![")
+        .unwrap();
+    let (list, _) = list.split_once(']').unwrap();
+    let names = list
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+    names
+        .map(|name| name.strip_prefix("commands::").unwrap())
+        .collect()
+}
+
 /// Each command fails exactly when it needs the damaged entry. Then it has changed
 /// nothing at all, and in no case is the damaged entry another one afterwards.
 #[test]
 fn no_command_saves_over_an_entry_that_cannot_be_read() {
+    let mut checked: BTreeSet<_> = WITHOUT_STORE.iter().chain(REPAIRS).copied().collect();
     for (bad, _) in ENTRIES {
         let folder = Folder::with(b"{}");
         let app = start(&folder);
@@ -60,101 +90,139 @@ fn no_command_saves_over_an_entry_that_cannot_be_read() {
         store.set(bad, DAMAGED);
         let before = store.entries();
 
-        let check = |command: &str, worked: bool, needs: &[&str]| {
+        let mut check = |command: &'static str, worked: bool, needs: &[&str]| {
             let after = store.entries();
             assert_eq!(after[*bad], DAMAGED, "{command} saved over {bad}");
             assert_eq!(!worked, needs.contains(bad), "{command} with a bad {bad}");
-            assert!(
-                worked || after == before,
-                "{command} failed half way: {bad}"
-            );
+            let whole = worked || after == before;
+            assert!(whole, "{command} failed half way: {bad}");
             store.replace(before.clone());
+            checked.insert(command);
         };
         macro_rules! check {
-            ($command:path, ($($more:expr),*), $needs:expr) => {{
+            ($command:path, [$($needs:expr),*] $(, $more:expr)*) => {{
                 let (app, lock) = of();
-                check(stringify!($command), $command(app, lock $(, $more)*).is_ok(), $needs);
+                let done = $command(app, lock $(, $more)*);
+                check(stringify!($command), done.is_ok(), &[$($needs),*]);
             }};
-            (wait $command:path, ($($more:expr),*), $needs:expr) => {{
+            (wait $command:path, [$($needs:expr),*] $(, $more:expr)*) => {{
                 let (app, lock) = of();
                 let done = block_on($command(app, lock $(, $more)*));
+                check(stringify!($command), done.is_ok(), &[$($needs),*]);
+            }};
+            (read $command:path, $needs:expr $(, $more:expr)*) => {{
+                let done = $command(of().0 $(, $more)*);
                 check(stringify!($command), done.is_ok(), $needs);
             }};
         }
 
         // The timer and the settings the app goes by are there in any case.
-        check!(pomodoro::start_pomodoro, (1_500, 300), &[]);
-        check(
-            "get_timer",
-            timer_runtime::get_timer_runtime(of().0).is_ok(),
-            &[],
-        );
-        check("get_settings", settings::get_settings(of().0).is_ok(), &[]);
+        check!(pomodoro::start_pomodoro, [], 1_500, 300);
+        check!(read timer_runtime::get_timer_runtime, &[]);
+        check!(read settings::get_settings, &[]);
         check!(
             timer_runtime::save_timer_runtime,
-            (timer_at_work()),
-            &["timer_runtime"]
+            ["timer_runtime"],
+            timer_at_work()
         );
 
-        let reward = ["goals", "break_events", "user_progress", "daily_summaries"];
-        let session_needs = ["sessions", "coins", "pet", "pet_active_quest", "pet_events"];
-        check!(wait pomodoro::complete_pomodoro, (session), &[&session_needs[..], &reward].concat());
+        let [goals, breaks, level, days] =
+            ["goals", "break_events", "user_progress", "daily_summaries"];
+        let [quest, events] = ["pet_active_quest", "pet_events"];
+        check!(wait pomodoro::complete_pomodoro,
+            ["sessions", "coins", "pet", quest, events, goals, breaks, level, days], session);
+        let one = task.clone();
         check!(
             tasks::toggle_task,
-            (task.clone()),
-            &[&["tasks"][..], &reward].concat()
+            ["tasks", goals, breaks, level, days],
+            one
         );
-        check!(tasks::add_task, ("two".into()), &["tasks"]);
-        check!(tasks::delete_task, (task), &["tasks"]);
-        check!(goals::get_daily_goals, (), &reward[..2]);
-        check!(goals::record_break_completion, (), &reward[..2]);
-        check!(goals::update_goal_progress, ("tasks".into(), 2), &reward);
-        check!(progress::get_user_progress, (), &["user_progress"]);
+        check!(tasks::add_task, ["tasks"], "two".into());
+        check!(tasks::delete_task, ["tasks"], task);
+        check!(read tasks::get_tasks, &["tasks"]);
+        check!(goals::get_daily_goals, [goals, breaks]);
+        check!(goals::record_break_completion, [goals, breaks]);
+        check!(
+            goals::update_goal_progress,
+            [goals, breaks, level, days],
+            "tasks".into(),
+            2
+        );
+        check!(progress::get_user_progress, [level]);
+        check!(read progress::get_daily_summaries, &[days], None);
 
-        check!(pet::get_pet_state, (), &["pet"]);
-        check!(pet::settle_pet, (String::new()), &["pet"]);
-        check!(pet::pet_interact, ("feed".into()), &["pet"]);
+        check!(pet::get_pet_state, ["pet"]);
+        check!(pet::settle_pet, ["pet"], String::new());
+        check!(pet::pet_interact, ["pet"], "feed".into());
         check!(
             pet::set_pet_customization,
-            (Some("neon".into()), None),
-            &["pet"]
+            ["pet"],
+            Some("neon".into()),
+            None
         );
-        check!(pet::set_pet_species, ("cat".into(), None), &["pet"]);
-        check!(pet::resolve_pet_event, ("one".into()), &["pet_events"]);
-        check!(
-            pet::roll_pet_event,
-            (),
-            &[
-                "pet",
-                "pet_active_quest",
-                "pet_events",
-                "pet_recent_focus_progress",
-                "pet_recent_care_progress",
-                "pet_last_quest_kind",
-                "pet_last_quest_roll_at"
-            ]
-        );
+        check!(pet::set_pet_species, ["pet"], "cat".into(), None);
+        check!(read pet::get_pet_events, &[events]);
+        check!(read pet::get_pet_active_quest, &[quest]);
+        check!(pet::resolve_pet_event, [events], "one".into());
+        check!(pet::roll_pet_event, ["pet", quest, events]);
 
-        check!(coins::spend_coins, (1), &["coins"]);
-        check!(shop::purchase_item, ("apple".into()), &["coins", "pet"]);
+        check!(read coins::get_coin_balance, &["coins"]);
+        check!(coins::spend_coins, ["coins"], 1);
+        check!(shop::purchase_item, ["coins", "pet"], "apple".into());
         let looks = serde_json::from_value(json!({ "petSkin": "neon" })).unwrap();
-        check!(settings::update_settings, (looks), &["settings", "pet"]);
+        check!(settings::update_settings, ["settings", "pet"], looks);
+        let saved = "customization_loadouts";
         let loadout = serde_json::from_value(loadout).unwrap();
-        check!(
-            customization::save_customization_loadout,
-            (loadout),
-            &["customization_loadouts"]
-        );
+        check!(read customization::get_customization_loadouts, &[saved]);
+        check!(customization::save_customization_loadout, [saved], loadout);
+        let name = "one".to_string();
         check!(
             customization::apply_customization_loadout,
-            ("one".into()),
-            &["customization_loadouts", "settings", "pet"]
+            [saved, "settings", "pet"],
+            name
         );
 
-        check!(wait achievements::get_achievements, (), &["achievement_state"]);
-        check!(wait achievements::check_time_achievement, (5), &["achievement_state"]);
-        check!(wait achievements::check_achievement_progress, (),
-            &["achievement_state", "user_progress", "pet", "coins", "daily_summaries"]);
+        let unlocked = "achievement_state";
+        check!(wait achievements::get_achievements, [unlocked]);
+        check!(wait achievements::get_achievement_stats, [unlocked]);
+        check!(wait achievements::check_time_achievement, [unlocked], 5);
+        check!(wait achievements::check_achievement_progress,
+            [unlocked, level, "pet", "coins", days]);
+
+        let all: Vec<_> = ENTRIES.iter().map(|(key, _)| *key).collect();
+        check!(read maintenance::export_app_snapshot, &all);
+        check!(read maintenance::get_app_diagnostics, &all);
+    }
+    assert_eq!(checked, registered(), "a command is missing here");
+}
+
+/// Nobody would miss these, so they must not cost a quest, a backup or a reset.
+#[test]
+fn notes_for_the_next_quest_that_cannot_be_read_heal_by_themselves() {
+    for bad in [
+        "pet_last_quest_kind",
+        "pet_last_quest_roll_at",
+        "pet_recent_focus_progress",
+        "pet_recent_care_progress",
+    ] {
+        let folder = Folder::with(b"{\"coins\": {\"total\": 7, \"spent\": 0}}");
+        let app = start(&folder);
+        let store = store(&app);
+        store.set(bad, DAMAGED);
+        let backup = maintenance::export_app_snapshot(app.handle().clone()).unwrap();
+        assert_eq!(backup.coins.total, 7);
+        assert_eq!(store.get(bad), Some(DAMAGED), "an export changes nothing");
+
+        let (handle, lock) = arguments(&app);
+        let quest = pet::roll_pet_event(handle.clone(), lock.clone()).unwrap();
+        assert!(quest.description.starts_with("Quest started"), "{bad}");
+        // The first step of a quest notes what the person did lately.
+        let mut quest = store.get("pet_active_quest").unwrap();
+        quest["kind"] = json!("care_actions");
+        store.set("pet_active_quest", quest);
+        pet::pet_interact(handle, lock, "feed".into()).unwrap();
+        let healed = store.get(bad).unwrap();
+        assert!(healed.is_string() || healed.is_u64(), "{bad}: {healed}");
     }
 }
 
