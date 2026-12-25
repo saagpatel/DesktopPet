@@ -55,7 +55,11 @@ describe("PetOverlay", () => {
     vi.mocked(invokeMaybe).mockResolvedValue(null);
     starts({});
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    // Before the clock goes: a spy that stays would ask the old one for frames.
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   const show = async () => {
     const { container } = render(<PetOverlay />);
