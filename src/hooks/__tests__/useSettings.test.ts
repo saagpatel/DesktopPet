@@ -262,6 +262,25 @@ describe("useSettings", () => {
     expect(result.current.settings.soundsEnabled).toBe(true);
   });
 
+  it("counts a second try as a read that began later", async () => {
+    const { result } = renderHook(() => useSettings());
+    await loaded();
+    let fail = () => {};
+    vi.mocked(invokeOr).mockImplementationOnce(
+      (() => new Promise((resolve) => (fail = () => resolve(null)))) as never,
+    );
+    act(() => app.tell());
+    const answers = slowReads();
+    act(() => app.tell());
+    // Saved after the second read began, and its event is lost.
+    save({ soundsEnabled: true });
+    await act(async () => fail());
+    expect(answers).toHaveLength(2);
+    await answers[1]();
+    await answers[0]();
+    expect(result.current.settings.soundsEnabled).toBe(true);
+  });
+
   it("keeps what is shown when a change is refused", async () => {
     const { result } = renderHook(() => useSettings());
     await loaded();

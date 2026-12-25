@@ -31,13 +31,20 @@ export function useSettings() {
   const shownRead = useRef(0);
 
   const refresh = useCallback(async () => {
-    const mine = ++begunReads.current;
-    const read = () =>
-      invokeOr<Settings | null>("get_settings", undefined, null);
-    const saved = (await read()) ?? (await read());
-    if (!saved || mine < shownRead.current) return;
-    shownRead.current = mine;
-    setSettings(saved);
+    const read = async () => {
+      const mine = ++begunReads.current;
+      const saved = await invokeOr<Settings | null>(
+        "get_settings",
+        undefined,
+        null,
+      );
+      if (saved && mine > shownRead.current) {
+        shownRead.current = mine;
+        setSettings(saved);
+      }
+      return saved !== null;
+    };
+    if (!(await read())) await read();
   }, []);
 
   useEffect(() => {
