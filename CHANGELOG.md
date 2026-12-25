@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Saved data is never written over in place. A full disk or a crash during a save, an import or a reset leaves the last good version.
+- A saved file that cannot be read is kept under another name. Before, it was replaced by an empty one.
+
 ## [1.0.0] - 2026-03-22
 
 ### Added

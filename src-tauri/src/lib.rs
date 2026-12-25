@@ -4,6 +4,7 @@ mod events;
 mod models;
 mod progression;
 mod storage;
+mod store;
 
 use crate::events::{
     EVENT_TRAY_SET_PRESET, EVENT_TRAY_TIMER_PAUSE, EVENT_TRAY_TIMER_RESET, EVENT_TRAY_TIMER_RESUME,
@@ -13,7 +14,7 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, Manager,
+    Emitter, Manager, RunEvent,
 };
 
 /// Guards multi-step read-modify-write operations on the store.
@@ -23,8 +24,8 @@ pub struct StoreLock(pub Mutex<()>);
 pub fn run() {
     tauri::Builder::default()
         .manage(StoreLock(Mutex::new(())))
+        .manage(store::OpenStores::default())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             commands::achievements::get_achievements,
             commands::achievements::get_achievement_stats,
@@ -173,6 +174,11 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<store::OpenStores>().save_all();
+            }
+        });
 }

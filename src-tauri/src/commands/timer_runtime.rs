@@ -1,6 +1,6 @@
+use crate::store::StoreExt;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_store::StoreExt;
 
 use crate::{
     events::EVENT_TIMER_RUNTIME_CHANGED,

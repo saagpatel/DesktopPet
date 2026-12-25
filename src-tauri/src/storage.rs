@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
+use crate::{
+    models::{
+        AchievementState, CoinBalance, PetState, Settings, TimerRuntimeState,
+        CURRENT_SCHEMA_VERSION,
+    },
+    store::{Store, StoreExt},
+};
 use serde_json::json;
 use tauri::AppHandle;
-use tauri_plugin_store::StoreExt;
-
-use crate::models::{
-    AchievementState, CoinBalance, PetState, Settings, TimerRuntimeState, CURRENT_SCHEMA_VERSION,
-};
 
 fn normalized_schema(existing: Option<u64>) -> Result<u32, String> {
     match existing {
@@ -15,10 +19,7 @@ fn normalized_schema(existing: Option<u64>) -> Result<u32, String> {
     }
 }
 
-fn migrate_store(
-    store: &tauri_plugin_store::Store<tauri::Wry>,
-    mut version: u32,
-) -> Result<u32, String> {
+fn migrate_store(store: &Arc<Store>, mut version: u32) -> Result<u32, String> {
     if version > CURRENT_SCHEMA_VERSION {
         return Err(format!(
             "Stored schema {version} is newer than supported schema {CURRENT_SCHEMA_VERSION}"

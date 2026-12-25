@@ -5,10 +5,10 @@ use crate::achievements::{
 use crate::models::{
     Achievement, AchievementState, CoinBalance, DailySummary, PetState, UserProgress,
 };
+use crate::store::StoreExt;
 use crate::StoreLock;
 use std::collections::HashMap;
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_store::StoreExt;
 
 /// Get all achievements with current progress
 #[tauri::command]

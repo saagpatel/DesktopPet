@@ -1,7 +1,8 @@
+use std::collections::HashMap;
+
 use serde::de::DeserializeOwned;
-use serde_json::json;
-use tauri::{AppHandle, Emitter, Runtime};
-use tauri_plugin_store::{Store, StoreExt};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter};
 
 use crate::{
     events::{
@@ -9,6 +10,7 @@ use crate::{
         EVENT_PROFILE_CHANGED, EVENT_SETTINGS_CHANGED, EVENT_TIMER_RUNTIME_CHANGED,
     },
     models::{AppDiagnostics, AppSnapshot, CURRENT_SCHEMA_VERSION},
+    store::StoreExt,
 };
 
 fn sanitize_snapshot(mut snapshot: AppSnapshot) -> AppSnapshot {
@@ -116,30 +118,8 @@ fn snapshot_from_store(
     })
 }
 
-type Entry = (String, serde_json::Value);
-
-/// The two things an import or a reset needs from the store, so that a test can make one of them fail.
-trait Entries {
-    fn all(&self) -> Vec<Entry>;
-    fn replace_all(&self, entries: Vec<Entry>) -> Result<(), String>;
-}
-
-impl<R: Runtime> Entries for Store<R> {
-    fn all(&self) -> Vec<Entry> {
-        self.entries()
-    }
-
-    fn replace_all(&self, entries: Vec<Entry>) -> Result<(), String> {
-        self.clear();
-        for (key, value) in entries {
-            self.set(key, value);
-        }
-        // Flush at once: an import or a reset is over only when it is on disk.
-        self.save().map_err(|e| e.to_string())
-    }
-}
-
-fn snapshot_entries(snapshot: AppSnapshot) -> Vec<Entry> {
+/// Everything the app saves, under the names it has in the store.
+fn snapshot_entries(snapshot: AppSnapshot) -> HashMap<String, Value> {
     let snapshot = sanitize_snapshot(snapshot);
     [
         ("schema_version", json!(CURRENT_SCHEMA_VERSION)),
@@ -179,19 +159,11 @@ fn snapshot_entries(snapshot: AppSnapshot) -> Vec<Entry> {
     .into()
 }
 
-/// Replaces the whole store, or puts back exactly what was in it, with entries that this version
-/// no longer knows.
-fn replace_or_restore(store: &impl Entries, snapshot: AppSnapshot) -> Result<(), String> {
-    let previous = store.all();
-    let Err(error) = store.replace_all(snapshot_entries(snapshot)) else {
-        return Ok(());
-    };
-    match store.replace_all(previous) {
-        Ok(()) => Err(format!("Could not save, previous data restored: {error}")),
-        Err(rollback_error) => Err(format!(
-            "Could not save: {error}; rollback also failed: {rollback_error}"
-        )),
-    }
+/// Puts the snapshot in place of everything, or changes nothing.
+fn save_snapshot(app: &AppHandle, snapshot: AppSnapshot) -> Result<(), String> {
+    app.store("store.json")
+        .and_then(|store| store.replace_all(snapshot_entries(snapshot)))
+        .map_err(|error| format!("Could not save. Your data was not changed: {error}"))
 }
 
 fn emit_snapshot_refresh_events(app: &AppHandle, snapshot: &AppSnapshot) {
@@ -225,8 +197,7 @@ pub fn import_app_snapshot(
         snapshot.format = "desktop-pet-backup".to_string();
     }
     let snapshot = sanitize_snapshot(snapshot);
-    let store = app.store("store.json").map_err(|e| e.to_string())?;
-    replace_or_restore(&*store, snapshot.clone())?;
+    save_snapshot(&app, snapshot.clone())?;
     emit_snapshot_refresh_events(&app, &snapshot);
     Ok("Import complete".to_string())
 }
@@ -238,8 +209,7 @@ pub fn reset_app_state(
 ) -> Result<String, String> {
     let _guard = store_lock.0.lock().map_err(|e| e.to_string())?;
     let snapshot = AppSnapshot::default();
-    let store = app.store("store.json").map_err(|e| e.to_string())?;
-    replace_or_restore(&*store, snapshot.clone())?;
+    save_snapshot(&app, snapshot.clone())?;
     emit_snapshot_refresh_events(&app, &snapshot);
     Ok("App data reset to defaults".to_string())
 }
@@ -264,13 +234,8 @@ pub fn get_app_diagnostics(app: AppHandle) -> Result<AppDiagnostics, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        replace_or_restore, sanitize_snapshot, snapshot_from_store, validate_snapshot, Entries,
-        Entry,
-    };
+    use super::{sanitize_snapshot, snapshot_entries, snapshot_from_store, validate_snapshot};
     use crate::models::{AchievementState, AppSnapshot, Task, CURRENT_SCHEMA_VERSION};
-    use std::cell::{Cell, RefCell};
-    use std::collections::HashMap;
 
     #[test]
     fn snapshot_round_trip_preserves_persisted_state_and_long_collections() {
@@ -323,65 +288,12 @@ mod tests {
         assert!(validate_snapshot(&invalid_identity).is_err());
     }
 
-    /// A store that fails to save as often as it is told to.
-    struct Fake {
-        entries: RefCell<Vec<Entry>>,
-        failures: Cell<u32>,
-    }
-
-    impl Entries for Fake {
-        fn all(&self) -> Vec<Entry> {
-            self.entries.borrow().clone()
-        }
-
-        fn replace_all(&self, entries: Vec<Entry>) -> Result<(), String> {
-            *self.entries.borrow_mut() = entries;
-            match self.failures.get() {
-                0 => Ok(()),
-                left => {
-                    self.failures.set(left - 1);
-                    Err("the disk is full".to_string())
-                }
-            }
-        }
-    }
-
-    fn old_store(failures: u32) -> Fake {
-        let entries: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(OLD_STORE).unwrap();
-        assert!(!entries["focus_guardrail_events"]
-            .as_array()
-            .unwrap()
-            .is_empty());
-        Fake {
-            entries: RefCell::new(entries.into_iter().collect()),
-            failures: Cell::new(failures),
-        }
-    }
-
+    /// Export reads every entry that import writes, so nothing gets lost between them.
     #[test]
-    fn a_failed_import_puts_back_everything_even_what_is_no_longer_used() {
-        let store = old_store(1);
-        let before = store.all();
-        let error = replace_or_restore(&store, AppSnapshot::default()).unwrap_err();
-        assert!(error.contains("previous data restored"), "{error}");
-        assert_eq!(store.all(), before);
-    }
-
-    #[test]
-    fn a_failed_import_says_when_the_way_back_failed_too() {
-        let error = replace_or_restore(&old_store(2), AppSnapshot::default()).unwrap_err();
-        assert!(error.contains("rollback also failed"), "{error}");
-    }
-
-    #[test]
-    fn an_import_replaces_everything() {
-        let store = old_store(0);
+    fn what_import_writes_is_what_export_reads() {
         let snapshot: AppSnapshot = serde_json::from_str(OLD_BACKUP).unwrap();
-        replace_or_restore(&store, snapshot.clone()).unwrap();
-        let saved: HashMap<String, serde_json::Value> = store.all().into_iter().collect();
-        assert_eq!(saved.len(), store.all().len(), "a key stands twice");
-        let mut loaded = snapshot_from_store(|key| saved.get(key).cloned()).unwrap();
+        let entries = snapshot_entries(snapshot.clone());
+        let mut loaded = snapshot_from_store(|key| entries.get(key).cloned()).unwrap();
         loaded.exported_at.clone_from(&snapshot.exported_at);
         assert_eq!(
             serde_json::to_value(loaded).unwrap(),

@@ -1,7 +1,7 @@
+use crate::store::StoreExt;
 use chrono::Timelike;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
-use tauri_plugin_store::StoreExt;
 
 use crate::events::{EVENT_COINS_CHANGED, EVENT_PET_STATE_CHANGED};
 use crate::models::{CoinBalance, PetState, PomodoroSession, UserProgress};
