@@ -59,6 +59,10 @@ impl Store {
         }))
     }
 
+    pub fn file(&self) -> &Path {
+        &self.0.file
+    }
+
     pub fn is_named(&self, name: &str) -> bool {
         self.0.file.ends_with(name)
     }

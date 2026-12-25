@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The panel says when saved data was damaged, where it is and what you can do.
+
 ### Changed
 
 - A running timer is saved once a minute instead of every second. A pause, a new phase, a reset and the end of the app are still saved at once.
