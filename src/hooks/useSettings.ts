@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EVENT_SETTINGS_CHANGED } from "../lib/events";
 import { invokeMaybe, invokeOr, listenSafe } from "../lib/tauri";
 import type { Settings, SettingsPatch } from "../store/types";
@@ -24,37 +24,55 @@ const defaultSettings: Settings = {
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(defaultSettings);
 
-  useEffect(() => {
-    invokeOr<Settings>("get_settings", undefined, defaultSettings).then(
-      setSettings,
-    );
+  // What is shown comes only from reads of the saved settings, and a read never
+  // replaces one that began after it. Events and answers can be late or missing, so
+  // they only say when to read again.
+  const begunReads = useRef(0);
+  const shownRead = useRef(0);
 
+  const refresh = useCallback(async () => {
+    const read = async () => {
+      const mine = ++begunReads.current;
+      const saved = await invokeOr<Settings | null>(
+        "get_settings",
+        undefined,
+        null,
+      );
+      if (saved && mine > shownRead.current) {
+        shownRead.current = mine;
+        setSettings(saved);
+      }
+      return saved !== null;
+    };
+    if (!(await read())) await read();
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     let unlisten = () => {};
-    listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
-      setSettings(event.payload);
-    }).then((fn) => {
+    void refresh();
+    void listenSafe(EVENT_SETTINGS_CHANGED, () => void refresh()).then((fn) => {
       if (cancelled) {
         fn();
         return;
       }
       unlisten = fn;
+      // What changed before the panel listened.
+      void refresh();
     });
 
     return () => {
       cancelled = true;
       unlisten();
     };
-  }, []);
+  }, [refresh]);
 
   const updateSettings = useCallback(
     async (patch: SettingsPatch) => {
-      const updated = await invokeMaybe<Settings>("update_settings", { patch });
-      if (!updated) return settings;
-      setSettings(updated);
-      return updated;
+      const saved = await invokeMaybe<Settings>("update_settings", { patch });
+      if (saved) await refresh();
     },
-    [settings],
+    [refresh],
   );
 
   return { settings, updateSettings };
