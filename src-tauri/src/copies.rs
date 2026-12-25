@@ -1,10 +1,10 @@
-//! Reads the app's saved data at the start. What is damaged is kept beside it,
-//! before the app starts fresh.
+//! Reads the app's saved data at the start. What is damaged gets another name, before
+//! the app starts fresh.
 
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{self, ErrorKind, Read, Write},
+    io::{self, ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
@@ -16,30 +16,24 @@ const CANNOT_BE_READ: &str =
 /// Sorted, so that the file always has the same order.
 pub type Entries = BTreeMap<String, Value>;
 
-/// Waits until what was written is on the disk itself. The path says of what.
-pub type Flush = Box<dyn Fn(&Path, &File) -> io::Result<()> + Send + Sync>;
-
 /// What is saved in `file`. It has to be readable and writable. A file that is not
-/// there or empty has nothing yet. What is not a JSON object is kept first. The file
-/// itself is never changed, and nothing else is touched as long as it is good.
+/// there or empty has nothing yet. What is not a JSON object is kept under another
+/// name. As long as the file is good, nothing is touched.
 pub fn read(file: &Path) -> io::Result<Entries> {
-    read_with(file, Box::new(|_, file| flush(file)))
-}
-
-fn read_with(file: &Path, flush: Flush) -> io::Result<Entries> {
     let closed = |error| explain(error, CANNOT_BE_READ, file);
     let Some(mut store) = open_store(file).map_err(closed)? else {
         return Ok(Entries::new());
     };
     let mut bytes = Vec::new();
     store.read_to_end(&mut bytes).map_err(closed)?;
+    // Windows does not rename a file that is open.
+    drop(store);
     if bytes.is_empty() {
         return Ok(Entries::new());
     }
     serde_json::from_slice(&bytes).or_else(|error| {
-        let kept = keep(file, &bytes, &flush).map_err(|error| {
-            let text =
-                "Your saved data is damaged, and a copy of it could not be stored. It is as it was";
+        let kept = move_away(file).map_err(|error| {
+            let text = "Your saved data is damaged, and it could not be moved out of the way. It is as it was";
             explain(error, text, file)
         })?;
         eprintln!("The saved data could not be read ({error}). It was kept as {kept:?}");
@@ -47,28 +41,14 @@ fn read_with(file: &Path, flush: Flush) -> io::Result<Entries> {
     })
 }
 
-/// Makes a complete copy in a new file beside the data, for the owner only. After an
-/// error there is none.
-fn keep(file: &Path, bytes: &[u8], flush: &Flush) -> io::Result<PathBuf> {
+/// Gives the file a new name in its folder, in one step: it is whole under one of the
+/// two names, with the rights it had, and needs no space. If the file is a link, only
+/// the link is renamed.
+fn move_away(file: &Path) -> io::Result<PathBuf> {
     let time = chrono::Utc::now().format("%Y%m%d-%H%M%S");
     let id = uuid::Uuid::new_v4().simple();
     let kept = file.with_file_name(format!("store.damaged-{time}-{id}.json"));
-    let mut copy = create_new(&kept)?;
-    let mut fill = || {
-        // Closed to others before anything is in it.
-        close_to_others(&copy)?;
-        copy.write_all(bytes)?;
-        flush(&kept, &copy)?;
-        // A new name survives a power cut only after its folder is flushed.
-        match kept.parent() {
-            Some(folder) if cfg!(unix) => flush(folder, &File::open(folder)?),
-            _ => Ok(()),
-        }
-    };
-    let filled = fill();
-    // Windows does not remove a file that is open.
-    drop(copy);
-    filled.inspect_err(|_| drop(fs::remove_file(&kept)))?;
+    fs::rename(file, &kept)?;
     Ok(kept)
 }
 
@@ -104,87 +84,6 @@ fn open_store(path: &Path) -> io::Result<Option<File>> {
     }
 }
 
-/// Makes a file that was not there before, and never through a link.
-fn create_new(path: &Path) -> io::Result<File> {
-    let mut options = File::options();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
-}
-
-/// Takes away what the new file got from the access list of its folder.
-#[cfg(target_os = "macos")]
-use access_list::clear as close_to_others;
-
-/// The new file has the rights that every new file in this folder has.
-#[cfg(not(target_os = "macos"))]
-fn close_to_others(_file: &File) -> io::Result<()> {
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-mod access_list {
-    use std::{ffi::c_void, fs::File, io, os::fd::AsRawFd};
-
-    /// `ACL_TYPE_EXTENDED` in `sys/acl.h`.
-    const EXTENDED: i32 = 0x100;
-
-    extern "C" {
-        fn acl_set_fd_np(file: i32, list: *mut c_void, kind: i32) -> i32;
-        fn acl_init(count: i32) -> *mut c_void;
-        fn acl_free(list: *mut c_void) -> i32;
-    }
-
-    /// Takes away what a new file got from the folder it is in.
-    pub fn clear(file: &File) -> io::Result<()> {
-        // SAFETY: the file stays open to the end, and the list is freed once.
-        let set = unsafe {
-            let list = acl_init(1);
-            if list.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            let set = match acl_set_fd_np(file.as_raw_fd(), list, EXTENDED) {
-                0 => Ok(()),
-                _ => Err(io::Error::last_os_error()),
-            };
-            acl_free(list);
-            set
-        };
-        match set {
-            // A disk without access lists.
-            Err(error) if error.raw_os_error() == Some(libc::ENOTSUP) => Ok(()),
-            set => set,
-        }
-    }
-}
-
-fn flush(file: &File) -> io::Result<()> {
-    or_plain_flush(file.sync_all(), file)
-}
-
-/// On a Mac the full flush also empties the memory of the drive itself. Some network
-/// drives do not know it and say so with one of these. Then the plain one counts.
-#[cfg(target_os = "macos")]
-fn or_plain_flush(full: io::Result<()>, file: &File) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-    match full {
-        Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTTY | libc::ENOTSUP)) => {
-            // SAFETY: the file stays open through the call.
-            match unsafe { libc::fsync(file.as_raw_fd()) } {
-                0 => Ok(()),
-                _ => Err(io::Error::last_os_error()),
-            }
-        }
-        full => full,
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn or_plain_flush(full: io::Result<()>, _file: &File) -> io::Result<()> {
-    full
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -214,8 +113,8 @@ pub mod tests {
             read(&self.file())
         }
 
-        /// The copies that were kept.
-        fn copies(&self) -> Vec<PathBuf> {
+        /// What was moved out of the way.
+        fn moved(&self) -> Vec<PathBuf> {
             fs::read_dir(&self.0)
                 .unwrap()
                 .map(|entry| entry.unwrap().path())
@@ -223,11 +122,11 @@ pub mod tests {
                 .collect()
         }
 
-        /// The one copy.
+        /// The one file that was.
         fn kept(&self) -> PathBuf {
-            let copies = self.copies();
-            assert_eq!(copies.len(), 1, "{copies:?}");
-            copies[0].clone()
+            let moved = self.moved();
+            assert_eq!(moved.len(), 1, "{moved:?}");
+            moved[0].clone()
         }
     }
 
@@ -238,12 +137,15 @@ pub mod tests {
     }
 
     #[test]
-    fn what_is_not_an_object_is_kept_and_the_file_stays() {
+    fn what_is_not_an_object_is_kept_under_another_name() {
         for bytes in [&b"{\"coins\":"[..], b" ", b"[1]"] {
             let folder = Folder::with(bytes);
             folder.check().unwrap();
             assert_eq!(fs::read(folder.kept()).unwrap(), bytes);
-            assert_eq!(fs::read(folder.file()).unwrap(), bytes);
+            assert!(!folder.file().exists());
+            // The next start finds no data, and leaves what was kept alone.
+            assert!(folder.check().unwrap().is_empty());
+            assert_eq!(fs::read(folder.kept()).unwrap(), bytes);
         }
     }
 
@@ -253,11 +155,11 @@ pub mod tests {
         let folder = Folder::with(b"{\"coins\": 5}");
         assert_eq!(folder.check().unwrap()["coins"], 5);
         assert_eq!(fs::read(folder.file()).unwrap(), b"{\"coins\": 5}");
-        assert!(folder.copies().is_empty());
+        assert!(folder.moved().is_empty());
 
         let folder = Folder::with(b"");
         assert!(folder.check().unwrap().is_empty());
-        assert!(folder.copies().is_empty());
+        assert!(folder.moved().is_empty());
 
         let folder = Folder::new();
         assert!(folder.check().unwrap().is_empty());
@@ -265,49 +167,6 @@ pub mod tests {
             .unwrap()
             .is_empty());
         assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
-    }
-
-    /// The copy, its name and the name of its folder are on the disk, or the start
-    /// stops and leaves nothing behind.
-    #[test]
-    fn a_copy_counts_only_when_all_of_it_is_flushed() {
-        let folder = Folder::with(b"{");
-        let outer = folder.0.file_name().unwrap().to_str().unwrap().to_string();
-        let check = |failing: usize| {
-            let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-            let seen = std::sync::Arc::clone(&log);
-            let flush = move |path: &Path, _: &File| {
-                let mut seen = seen.lock().unwrap();
-                seen.push(path.file_name().unwrap().to_str().unwrap().to_string());
-                match seen.len() == failing {
-                    true => Err(io::Error::other("no flush")),
-                    false => Ok(()),
-                }
-            };
-            let checked = read_with(&folder.file(), Box::new(flush));
-            let names = log.lock().unwrap().clone();
-            (checked.err().map(|error| error.to_string()), names)
-        };
-        // Folders are flushed on Unix only.
-        let folders = if cfg!(unix) {
-            vec![outer.as_str()]
-        } else {
-            vec![]
-        };
-        for failing in 1..=1 + folders.len() {
-            let error = check(failing).0.unwrap();
-            assert!(
-                error.contains("a copy of it could not be stored"),
-                "{error}"
-            );
-            assert!(folder.copies().is_empty());
-        }
-        let (error, names) = check(0);
-        assert!(
-            error.is_none() && names[0].starts_with("store.damaged-"),
-            "{names:?}"
-        );
-        assert_eq!(names[1..], folders);
     }
 
     #[test]
@@ -321,11 +180,14 @@ pub mod tests {
         let mut rights = fs::metadata(folder.file()).unwrap().permissions();
         rights.set_readonly(true);
         fs::set_permissions(folder.file(), rights).unwrap();
+        if File::options().write(true).open(folder.file()).is_ok() {
+            return; // Root may do everything.
+        }
         let error = folder.check().err().unwrap();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         let path = folder.file().display().to_string();
         assert!(error.to_string().contains(&path), "{error}");
-        assert!(folder.copies().is_empty());
+        assert!(folder.moved().is_empty());
     }
 
     #[cfg(unix)]
@@ -359,56 +221,40 @@ pub mod tests {
         assert!(error.to_string().contains("cannot be read"), "{error}");
     }
 
+    /// It keeps its rights, and a link only gets another name.
     #[cfg(unix)]
     #[test]
-    fn only_the_owner_can_read_a_copy() {
+    fn what_is_damaged_is_moved_and_not_copied() {
+        use std::os::unix::fs::MetadataExt;
+        let folder = Folder::with(b"{");
+        let before = fs::metadata(folder.file()).unwrap();
+        folder.check().unwrap();
+        let after = fs::metadata(folder.kept()).unwrap();
+        assert_eq!((before.ino(), before.mode()), (after.ino(), after.mode()));
+
+        let (folder, elsewhere) = (Folder::new(), Folder::with(b"{"));
+        std::os::unix::fs::symlink(elsewhere.file(), folder.file()).unwrap();
+        folder.check().unwrap();
+        assert_eq!(fs::read_link(folder.kept()).unwrap(), elsewhere.file());
+        assert_eq!(fs::read(elsewhere.file()).unwrap(), b"{");
+        assert!(!is_link(&folder.file()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_cannot_be_moved_stops_the_start_and_stays() {
         use std::os::unix::fs::PermissionsExt;
         let folder = Folder::with(b"{");
-        folder.check().unwrap();
-        let mode = fs::metadata(folder.kept()).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-    }
-
-    /// Everything new in this folder can be read by everyone. The copies cannot.
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn copies_stay_private_in_a_shared_folder() {
-        let run = |program: &str, words: &[&str], file: &Path| {
-            let done = std::process::Command::new(program)
-                .args(words)
-                .arg(file)
-                .output()
-                .unwrap();
-            assert!(done.status.success(), "{done:?}");
-            String::from_utf8(done.stdout).unwrap()
-        };
-        let folder = Folder::with(b"{");
-        let shared = "everyone allow read,list,search,file_inherit,directory_inherit";
-        run("/bin/chmod", &["+a", shared], &folder.0);
-        fs::write(folder.0.join("other"), b"").unwrap();
-        let other = run("/bin/ls", &["-le"], &folder.0.join("other"));
-        assert!(other.contains("everyone"), "the folder shares: {other}");
-        fs::remove_file(folder.0.join("other")).unwrap();
-        folder.check().unwrap();
-        let list = run("/bin/ls", &["-le"], &folder.kept());
-        assert!(!list.contains("everyone"), "{list}");
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn only_a_missing_full_flush_is_made_up_for_by_a_plain_one() {
-        let folder = Folder::new();
-        let good = File::create(folder.file()).unwrap();
-        let (end, _other) = std::io::pipe().unwrap();
-        let bad = File::from(std::os::fd::OwnedFd::from(end));
-        for code in [libc::ENOTTY, libc::ENOTSUP] {
-            let missing = || Err(io::Error::from_raw_os_error(code));
-            or_plain_flush(missing(), &good).unwrap();
-            or_plain_flush(missing(), &bad).unwrap_err();
-        }
-        for code in [libc::EIO, libc::ENOSPC] {
-            let failed = or_plain_flush(Err(io::Error::from_raw_os_error(code)), &good);
-            assert_eq!(failed.unwrap_err().raw_os_error(), Some(code));
+        let rights =
+            |mode| fs::set_permissions(&folder.0, fs::Permissions::from_mode(mode)).unwrap();
+        rights(0o500);
+        let checked = folder.check();
+        rights(0o700);
+        // Root may do everything, and then there is nothing to see here.
+        if let Err(error) = checked {
+            assert!(error.to_string().contains("could not be moved"), "{error}");
+            assert_eq!(fs::read(folder.file()).unwrap(), b"{");
+            assert!(folder.moved().is_empty());
         }
     }
 }

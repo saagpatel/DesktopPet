@@ -122,7 +122,9 @@ mod tests {
 
         let entries = copies::read(&folder.file()).unwrap();
         rights(0o200);
-        fs::read(folder.file()).unwrap_err();
+        if fs::read(folder.file()).is_ok() {
+            return; // Root may do everything.
+        }
         let store = open_store(app.handle(), folder.file(), entries).unwrap();
         ensure_schema_version(&store).unwrap();
 
