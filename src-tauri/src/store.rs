@@ -181,8 +181,11 @@ fn flush(file: &File) -> io::Result<()> {
 
 /// A new file that only its owner can open, from the moment it is there. What is there
 /// by now is never touched. On Windows the folder decides who can open it.
-#[cfg(not(target_os = "macos"))]
 pub fn create_private(path: &Path) -> io::Result<File> {
+    #[cfg(target_os = "macos")]
+    if knows_access_lists(path.parent().unwrap_or(Path::new(""))) {
+        return create_without_inherited_list(path);
+    }
     let mut options = File::options();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -190,11 +193,23 @@ pub fn create_private(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
+/// Some disks do not, such as exFAT and FAT, and refuse a new file that comes with a
+/// list. Only a clear no counts as one.
+#[cfg(target_os = "macos")]
+fn knows_access_lists(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(folder) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return true;
+    };
+    // SAFETY: the path ends with a zero and outlives the call.
+    unsafe { libc::pathconf(folder.as_ptr(), libc::_PC_EXTENDED_SECURITY_NP) != 0 }
+}
+
 /// On a Mac a folder can also hand its access list down to new files, whatever their
 /// mode. Taking the list away afterwards would be too late: who has opened the empty
 /// file can go on reading. So the file is made with a list that takes nothing over.
 #[cfg(target_os = "macos")]
-pub fn create_private(path: &Path) -> io::Result<File> {
+fn create_without_inherited_list(path: &Path) -> io::Result<File> {
     use std::{
         ffi::{c_int, c_void, CString},
         os::{fd::FromRawFd, unix::ffi::OsStrExt},
@@ -375,6 +390,30 @@ mod tests {
         fs::write(folder.file(), b"{\"restored\": 1}").unwrap();
         store.save_changes();
         assert_eq!(fs::read(folder.file()).unwrap(), b"{\"restored\": 1}");
+    }
+
+    #[test]
+    fn nothing_is_saved_by_itself_while_changes_keep_coming() {
+        let folder = Folder::with(b"{}");
+        let store = store(&folder);
+        for turn in 0..6 {
+            store.set("turn", json!(turn));
+            let last = Instant::now();
+            thread::sleep(QUIET * 2 / 5);
+            let saved = fs::read(folder.file()).unwrap();
+            if last.elapsed() >= QUIET {
+                return; // This Mac is too busy now to say anything about it.
+            }
+            assert_eq!(saved, b"{}", "turn {turn}");
+        }
+    }
+
+    /// `/dev` stands in for a disk such as exFAT.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_disk_without_access_lists_is_known() {
+        assert!(knows_access_lists(&std::env::temp_dir()));
+        assert!(!knows_access_lists(Path::new("/dev")));
     }
 
     #[cfg(unix)]
