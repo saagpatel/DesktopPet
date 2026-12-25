@@ -10,7 +10,8 @@ export function useCalm(alwaysCalm: boolean): boolean {
   const [reducedMotion, setReducedMotion] = useState(
     () => window.matchMedia?.(REDUCED_MOTION).matches ?? false,
   );
-  const [onBattery, setOnBattery] = useState(false);
+  // Not known counts as yes, so the pet moves only once the answer is no.
+  const [onBattery, setOnBattery] = useState(true);
 
   useEffect(() => {
     const query = window.matchMedia?.(REDUCED_MOTION);
@@ -35,6 +36,7 @@ export function useCalm(alwaysCalm: boolean): boolean {
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      setOnBattery(true);
     };
   }, [askBattery]);
 

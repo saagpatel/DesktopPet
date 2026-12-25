@@ -24,7 +24,8 @@ const startSettings: Pick<
   Settings,
   "alwaysCalm" | "animationBudget" | "focusModeEnabled" | "quietModeEnabled"
 > = {
-  alwaysCalm: false,
+  // Still until the saved settings are read: who chose calm sees no hop at the start.
+  alwaysCalm: true,
   animationBudget: "medium",
   focusModeEnabled: false,
   quietModeEnabled: true,
