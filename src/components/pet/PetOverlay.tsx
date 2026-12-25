@@ -11,7 +11,9 @@ import {
   listenSafe,
   startDraggingSafe,
 } from "../../lib/tauri";
+import { useCalm } from "../../hooks/useCalm";
 import { composePetBehavior } from "../../pets/behaviorComposer";
+import { calmMood, type CalmMood } from "../../pets/calmPoses";
 import { getSpeciesPackById } from "../../pets/species";
 import type { PetState, Settings } from "../../store/types";
 import { PetCharacter } from "./PetCharacter";
@@ -37,8 +39,12 @@ export function PetOverlay() {
     lastCareUpdateAt: new Date().toISOString(),
   });
   const [settings, setSettings] = useState<
-    Pick<Settings, "animationBudget" | "focusModeEnabled" | "quietModeEnabled">
+    Pick<
+      Settings,
+      "alwaysCalm" | "animationBudget" | "focusModeEnabled" | "quietModeEnabled"
+    >
   >({
+    alwaysCalm: false,
     animationBudget: "medium",
     focusModeEnabled: false,
     quietModeEnabled: true,
@@ -102,6 +108,7 @@ export function PetOverlay() {
       soundVolume: 0.7,
       quietModeEnabled: true,
       focusModeEnabled: false,
+      alwaysCalm: false,
       animationBudget: "medium",
       enabledSeasonalPacks: [],
       validatedSpeciesPacks: ["penguin"],
@@ -110,6 +117,7 @@ export function PetOverlay() {
       petScene: "meadow",
     }).then((loaded) =>
       setSettings({
+        alwaysCalm: loaded.alwaysCalm,
         animationBudget: loaded.animationBudget,
         focusModeEnabled: loaded.focusModeEnabled,
         quietModeEnabled: loaded.quietModeEnabled,
@@ -120,6 +128,7 @@ export function PetOverlay() {
     let unlisten = () => {};
     listenSafe<Settings>(EVENT_SETTINGS_CHANGED, (event) => {
       setSettings({
+        alwaysCalm: event.payload.alwaysCalm,
         animationBudget: event.payload.animationBudget,
         focusModeEnabled: event.payload.focusModeEnabled,
         quietModeEnabled: event.payload.quietModeEnabled,
@@ -180,6 +189,14 @@ export function PetOverlay() {
   }, []);
 
   const species = getSpeciesPackById(pet.speciesId);
+  // Its own flag, not a stronger focus mode: focus turns every mood into idle,
+  // and a still pet needs its mood to say anything at all.
+  const calm = useCalm(settings.alwaysCalm);
+  const moodRef = useRef<CalmMood>("idle");
+  const mood = calmMood(pet.animationState, moodRef.current);
+  useEffect(() => {
+    moodRef.current = mood;
+  }, [mood]);
   const composedBehavior = composePetBehavior({
     species,
     accessories: pet.accessories,
@@ -241,15 +258,16 @@ export function PetOverlay() {
       onMouseDown={handleDrag}
     >
       <div
-        className={`${animClass} ${budgetClass} ${skinClass} ${composedBehavior.speciesIntensityClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
+        className={`${calm ? "" : `${animClass} ${budgetClass} ${composedBehavior.speciesIntensityClass}`} ${skinClass} ${composedBehavior.shouldDim ? "chill-dim" : ""}`}
       >
-        <div className={composedBehavior.postureClass}>
-          <div className={composedBehavior.accessoryClasses}>
+        <div className={calm ? "" : composedBehavior.postureClass}>
+          <div className={calm ? "" : composedBehavior.accessoryClasses}>
             <PetCharacter
               stage={pet.currentStage}
               accessories={pet.accessories}
               speciesId={pet.speciesId}
               speciesMotionClass={composedBehavior.speciesMotionClass}
+              calmMood={calm ? mood : undefined}
             />
           </div>
         </div>

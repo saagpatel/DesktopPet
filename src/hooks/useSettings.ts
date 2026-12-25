@@ -13,6 +13,7 @@ const defaultSettings: Settings = {
   soundVolume: 0.7,
   quietModeEnabled: true,
   focusModeEnabled: false,
+  alwaysCalm: false,
   animationBudget: "medium",
   enabledSeasonalPacks: [],
   validatedSpeciesPacks: ["penguin"],

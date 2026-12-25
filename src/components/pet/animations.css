@@ -383,3 +383,14 @@
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
 }
+
+/* The still pose covers this too. Here it also catches the moment before the
+   page has read the setting, and anything animated that is added later. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

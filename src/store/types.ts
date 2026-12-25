@@ -60,6 +60,7 @@ export interface Settings {
   soundVolume: number;
   quietModeEnabled: boolean;
   focusModeEnabled: boolean;
+  alwaysCalm: boolean;
   animationBudget: "low" | "medium" | "high";
   enabledSeasonalPacks: string[];
   validatedSpeciesPacks: string[];
@@ -78,6 +79,7 @@ export interface SettingsPatch {
   soundVolume?: number;
   quietModeEnabled?: boolean;
   focusModeEnabled?: boolean;
+  alwaysCalm?: boolean;
   animationBudget?: "low" | "medium" | "high";
   enabledSeasonalPacks?: string[];
   validatedSpeciesPacks?: string[];
