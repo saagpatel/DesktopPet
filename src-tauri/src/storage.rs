@@ -136,14 +136,26 @@ mod tests {
         assert_eq!(copies::read(&folder.file()).unwrap()["coins"], 6);
     }
 
+    /// Right after the call, and not only when the store saves by itself.
     #[test]
-    fn a_start_that_cannot_save_what_it_changed_stops() {
-        let folder = Folder::with(b"{\"old\": 1}");
+    fn data_that_was_brought_up_to_date_is_saved_or_the_start_stops() {
+        // Nothing is missing, so the version alone has to lead to a save.
+        let old = br#"{"schema_version": 4, "pet": {"accessories": ["scarf"]}, "coins": {},
+            "settings": {}, "timer_runtime": {}, "achievement_state": {}}"#;
+
+        let folder = Folder::with(old);
+        let app = tauri::test::mock_app();
+        open(app.handle(), folder.file()).unwrap();
+        let saved = copies::read(&folder.file()).unwrap();
+        assert_eq!(saved["schema_version"], CURRENT_SCHEMA_VERSION);
+        assert_eq!(saved["pet"]["ownedAccessories"], json!(["scarf"]));
+
+        let folder = Folder::with(old);
         folder.block_saving();
         let app = tauri::test::mock_app();
         let error = open(app.handle(), folder.file()).unwrap_err().to_string();
         assert!(error.contains("could not be saved"), "{error}");
-        assert_eq!(fs::read(folder.file()).unwrap(), b"{\"old\": 1}");
+        assert_eq!(fs::read(folder.file()).unwrap(), old);
         assert!(app.handle().store("store.json").is_err());
     }
 
