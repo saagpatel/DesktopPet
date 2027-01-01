@@ -13,6 +13,8 @@ jobs:
   build-macos:
     name: Build macOS Release Artifacts
     runs-on: macos-latest
+    # The `release` environment's settings on GitHub decide who must approve a run.
+    environment: release
     permissions:
       contents: write
     env:
